@@ -8017,17 +8017,136 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
           var toolCss = ".print-toolbar{position:fixed;top:0;left:0;right:0;z-index:10;display:flex;gap:10px;padding:10px;background:rgba(255,255,255,.96);border-bottom:1px solid #ccc}" +
             ".print-toolbar button{flex:1;font-size:16px;padding:12px;border-radius:10px;border:1px solid #111;background:#111;color:#fff;cursor:pointer}" +
             ".print-toolbar button.back{background:#fff;color:#111}" +
+            ".print-pdf-note{padding:10px 12px;background:#fff8e1;border-bottom:1px solid #d8c98a;color:#5b4b00;font-size:13.5px;line-height:1.6}" +
             "@media screen{body{padding-top:62px}}" +
-            "@media print{.print-toolbar{display:none!important}}";
+            "@media print{.print-toolbar{display:none!important}.print-pdf-note{display:none!important}}";
           // 「管理画面に戻る」は window.close を使わず、必ず location.href
           // で system.html（このページ）へ戻る。backUrl はこのページの URL
           // から作るため、印刷用ページに移った後でも戻り先は system.html に
           // なる。
           var backOnclick = "location.href='" + backUrl + "';";
           var toolbar = '<div class="print-toolbar"><button type="button" onclick="window.print()">印刷する</button>' +
-            '<button type="button" class="back" onclick="' + backOnclick + '">管理画面に戻る</button></div>';
+            '<button type="button" onclick="patMakePdf(this)">PDFを作る</button>' +
+            '<button type="button" class="back" onclick="' + backOnclick + '">管理画面に戻る</button></div>' +
+            '<div class="print-pdf-note">ホーム画面アプリでは「印刷する」が効きません。アプリで開いている時は「PDFを作る」を押して、開いたPDFを100%で印刷してください。</div>';
           var autoPrint = "<script>window.onload=function(){setTimeout(function(){window.print();},400);};</" + "script>";
-          var doc = '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PINFORME 型紙 印刷用 ' + currentPattern.name + "</title><style>" + PRINT_CSS + toolCss + "</style></head><body>" + toolbar + buildPrintHTML() + autoPrint + "</body></html>";
+          // r51: ホーム画面アプリでは window.print() が効かないため、
+          // お守り印刷（omamori-sheet.html）と同じ jsPDF 方式で、印刷用
+          // ページの中から実寸PDFを作れるボタンを足す。PDFは印刷用ページ
+          // の .print-page を表示順にそのまま画像化し、HTML印刷と同じ
+          // 印刷可能エリア（A4縦・余白10mm・190×277mm）に1ページずつ
+          // 置く。先頭ページは既存の情報ページ（見出し・目標寸法・
+          // 校正マス50mm・注意書き・ページ構成）をそのまま使う。
+          var pdfScript = "<script>" +
+            "function patSvgImage(svgEl) {" +
+            "  return new Promise(function (resolve, reject) {" +
+            "    var clone = svgEl.cloneNode(true);" +
+            "    clone.setAttribute(\"xmlns\", \"http://www.w3.org/2000/svg\");" +
+            "    var str = new XMLSerializer().serializeToString(clone);" +
+            "    var url = URL.createObjectURL(new Blob([str], { type: \"image/svg+xml;charset=utf-8\" }));" +
+            "    var img = new Image();" +
+            "    img.onload = function () { resolve({ img: img, url: url }); };" +
+            "    img.onerror = function () { URL.revokeObjectURL(url); reject(new Error(\"svg load failed\")); };" +
+            "    img.src = url;" +
+            "  });" +
+            "}" +
+            "function patWrapText(ctx, text, maxW) {" +
+            "  var lines = [], cur = \"\";" +
+            "  for (var i = 0; i < text.length; i++) {" +
+            "    var t = cur + text.charAt(i);" +
+            "    if (cur && ctx.measureText(t).width > maxW) { lines.push(cur); cur = text.charAt(i); }" +
+            "    else { cur = t; }" +
+            "  }" +
+            "  if (cur) lines.push(cur);" +
+            "  return lines;" +
+            "}" +
+            "function patHeadSpans(pageEl) {" +
+            "  var head = pageEl.querySelector(\".pp-head\");" +
+            "  var out = [];" +
+            "  if (head) {" +
+            "    var spans = head.querySelectorAll(\"span\");" +
+            "    for (var i = 0; i < spans.length; i++) out.push(spans[i].textContent);" +
+            "  }" +
+            "  return out;" +
+            "}" +
+            "function patDrawHead(ctx, S, spans) {" +
+            "  ctx.fillStyle = \"#000\";" +
+            "  ctx.font = \"700 \" + (3.6 * S) + \"px Hiragino Kaku Gothic ProN, Yu Gothic, sans-serif\";" +
+            "  ctx.textBaseline = \"alphabetic\";" +
+            "  var y = 6.8 * S;" +
+            "  if (spans[0]) ctx.fillText(spans[0], 0, y);" +
+            "  if (spans[1]) { var w = ctx.measureText(spans[1]).width; ctx.fillText(spans[1], (190 * S - w) / 2, y); }" +
+            "  if (spans[2]) { var w2 = ctx.measureText(spans[2]).width; ctx.fillText(spans[2], 190 * S - w2, y); }" +
+            "  ctx.strokeStyle = \"#999\";" +
+            "  ctx.lineWidth = Math.max(1, 0.3 * S);" +
+            "  ctx.beginPath(); ctx.moveTo(0, 9 * S); ctx.lineTo(190 * S, 9 * S); ctx.stroke();" +
+            "}" +
+            "async function patRenderPage(pageEl, isInfo) {" +
+            "  var S = 300 / 25.4;" +
+            "  var W = Math.round(190 * S), H = Math.round(277 * S);" +
+            "  var cv = document.createElement(\"canvas\");" +
+            "  cv.width = W; cv.height = H;" +
+            "  var ctx = cv.getContext(\"2d\");" +
+            "  ctx.fillStyle = \"#fff\"; ctx.fillRect(0, 0, W, H);" +
+            "  patDrawHead(ctx, S, patHeadSpans(pageEl));" +
+            "  var svg = pageEl.querySelector(\"svg\");" +
+            "  if (isInfo) {" +
+            "    ctx.fillStyle = \"#000\";" +
+            "    ctx.font = (3.8 * S) + \"px Hiragino Kaku Gothic ProN, Yu Gothic, sans-serif\";" +
+            "    var y = 15 * S;" +
+            "    var ps = pageEl.querySelectorAll(\".pp-info p\");" +
+            "    var i, j;" +
+            "    for (i = 0; i < ps.length; i++) {" +
+            "      var lines = patWrapText(ctx, ps[i].textContent, 190 * S);" +
+            "      for (j = 0; j < lines.length; j++) { ctx.fillText(lines[j], 0, y); y += 3.8 * 1.7 * S; }" +
+            "      y += 1.5 * S;" +
+            "    }" +
+            "    if (svg) {" +
+            "      y += 2 * S;" +
+            "      var r = await patSvgImage(svg);" +
+            "      ctx.drawImage(r.img, 0, y, 60 * S, 60 * S);" +
+            "      URL.revokeObjectURL(r.url);" +
+            "      y += 65 * S;" +
+            "    }" +
+            "    var notes = pageEl.querySelectorAll(\".pp-note\");" +
+            "    for (i = 0; i < notes.length; i++) {" +
+            "      var nl = patWrapText(ctx, notes[i].textContent, 172 * S);" +
+            "      for (j = 0; j < nl.length; j++) { ctx.fillText(nl[j], 0, y); y += 3.8 * 1.85 * S; }" +
+            "      y += 4 * S;" +
+            "    }" +
+            "  } else if (svg) {" +
+            "    var r2 = await patSvgImage(svg);" +
+            "    ctx.drawImage(r2.img, 0, 9 * S, W, Math.round(268 * S));" +
+            "    URL.revokeObjectURL(r2.url);" +
+            "  }" +
+            "  return cv;" +
+            "}" +
+            "async function patMakePdf(btn) {" +
+            "  if (!window.jspdf || !window.jspdf.jsPDF) {" +
+            "    alert(\"PDFの部品を読み込めませんでした。通信の良いところでもう一度開いてください。\");" +
+            "    return;" +
+            "  }" +
+            "  var label = btn ? btn.textContent : \"\";" +
+            "  try {" +
+            "    if (btn) btn.disabled = true;" +
+            "    var pages = document.querySelectorAll(\".print-page\");" +
+            "    var doc = new window.jspdf.jsPDF({ unit: \"mm\", format: \"a4\", orientation: \"portrait\" });" +
+            "    for (var i = 0; i < pages.length; i++) {" +
+            "      if (btn) btn.textContent = \"作っています… \" + (i + 1) + \"/\" + pages.length;" +
+            "      if (i > 0) doc.addPage();" +
+            "      var cv = await patRenderPage(pages[i], i === 0);" +
+            "      doc.addImage(cv.toDataURL(\"image/jpeg\", 0.95), \"JPEG\", 10, 10, 190, 277);" +
+            "    }" +
+            "    var m = /SIZE\\s*(\\d+)/.exec(document.title || \"\");" +
+            "    doc.save(m ? \"pattern-SIZE\" + m[1] + \".pdf\" : \"pinforme-pattern.pdf\");" +
+            "  } catch (e) {" +
+            "    alert(\"PDFを作れませんでした。もう一度お試しください。\");" +
+            "  } finally {" +
+            "    if (btn) { btn.textContent = label; btn.disabled = false; }" +
+            "  }" +
+            "}" +
+            "</" + "script>";
+          var doc = '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PINFORME 型紙 印刷用 ' + currentPattern.name + '</title><script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></' + 'script><style>' + PRINT_CSS + toolCss + "</style></head><body>" + toolbar + buildPrintHTML() + autoPrint + pdfScript + "</body></html>";
           // 印刷用ページへは、doc を sessionStorage に保存して print.html
           // へ画面遷移する（方式の経緯は上のコメント参照）。
           var stored = false;
@@ -8088,7 +8207,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-11-29-r50";
+        var BUILD_ID = "prod-2026-11-29-r51";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
