@@ -8003,6 +8003,10 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
         // 「管理画面に戻る」のボタンを置き、読み込み後に印刷画面も自動で開く
         // （r17では外から印刷を呼んだが、携帯では印刷画面が出ず、戻る手段も
         // なかったための修正。HTMLファイルの保存方式は携帯で印刷できない）。
+        // r49: ホーム画面アプリ（スタンドアロン）では window.open("",
+        // "_blank") が効かず、印刷ボタンを押しても無反応になる。その場合は
+        // 新しい画面を開かず、今の画面そのものを印刷用ページに書き換える
+        // （下の isStandalone 分岐）。Safari・PC では従来どおり。
         patPrintSave.addEventListener("click", function () {
           if (!currentPattern || !currentSVG) return;
           var backUrl = location.origin + location.pathname;
@@ -8011,10 +8015,28 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             ".print-toolbar button.back{background:#fff;color:#111}" +
             "@media screen{body{padding-top:62px}}" +
             "@media print{.print-toolbar{display:none!important}}";
+          // スタンドアロン判定（iOS の navigator.standalone / 表示モード）。
+          // スタンドアロンでは「管理画面に戻る」から window.close() を外し、
+          // location.href で system.html へ戻るだけにする（close の成否に
+          // 依存しない）。非スタンドアロンでは従来の文字列と同一になる。
+          var isStandalone = (window.navigator.standalone === true) ||
+            (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+          var backOnclick = isStandalone
+            ? "location.href='" + backUrl + "';"
+            : "window.close();setTimeout(function(){location.href='" + backUrl + "';},350);";
           var toolbar = '<div class="print-toolbar"><button type="button" onclick="window.print()">印刷する</button>' +
-            '<button type="button" class="back" onclick="window.close();setTimeout(function(){location.href=\'' + backUrl + '\';},350);">管理画面に戻る</button></div>';
+            '<button type="button" class="back" onclick="' + backOnclick + '">管理画面に戻る</button></div>';
           var autoPrint = "<script>window.onload=function(){setTimeout(function(){window.print();},400);};</" + "script>";
           var doc = '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PINFORME 型紙 印刷用 ' + currentPattern.name + "</title><style>" + PRINT_CSS + toolCss + "</style></head><body>" + toolbar + buildPrintHTML() + autoPrint + "</body></html>";
+          if (isStandalone) {
+            // 新しい画面は開かず、今の画面そのものを印刷用ページに
+            // 書き換える。ツールバーと自動印刷（onload で window.print）
+            // は doc に含まれており、そのまま働く。
+            document.open();
+            document.write(doc);
+            document.close();
+            return;
+          }
           var printWin = window.open("", "_blank");
           if (!printWin) {
             alert("印刷画面を開けませんでした。Safariのポップアップを許可して、もう一度お試しください。");
@@ -8063,7 +8085,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-11-29-r48";
+        var BUILD_ID = "prod-2026-11-29-r49";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
@@ -10076,10 +10098,22 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             var kdoc = frame.contentDocument;
             var sheet = kdoc.getElementById("sheet");
             if (!sheet) return;
-            var printWin = window.open("", "_blank");
-            if (!printWin) {
-              alert("PDF保存画面を開けませんでした。Safariのポップアップを許可して、もう一度お試しください。");
-              return;
+            // ホーム画面アプリ（スタンドアロン）では window.open("",
+            // "_blank") が効かないため、新しい画面を開かず、今の画面その
+            // ものをカルテの印刷用ページに書き換える（書き先を printDoc
+            // として差し替えるだけにし、組み立てるHTMLは従来と同一）。
+            // Safari・PC では従来どおり新しい画面を開く。
+            var isStandalone = (window.navigator.standalone === true) ||
+              (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+            var printWin = null;
+            var printDoc = document;
+            if (!isStandalone) {
+              printWin = window.open("", "_blank");
+              if (!printWin) {
+                alert("PDF保存画面を開けませんでした。Safariのポップアップを許可して、もう一度お試しください。");
+                return;
+              }
+              printDoc = printWin.document;
             }
             // Copy the styles and the finished sheet as displayed in the iframe.
             var styles = Array.prototype.map.call(kdoc.querySelectorAll("style"), function (el) { return el.outerHTML; }).join("\n");
@@ -10101,18 +10135,26 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
               ".view{position:relative!important;width:297mm!important;height:190mm!important;margin:0!important;padding:0!important;overflow:hidden!important;background:#fff!important}\n" +
               ".sheet{position:absolute!important;left:calc((297mm - 1055.62px)/2)!important;top:0!important;width:1123px!important;height:794px!important;min-width:1123px!important;min-height:794px!important;margin:0!important;padding:24px 30px!important;transform:scale(.94)!important;transform-origin:top left!important;box-shadow:none!important;background:#fff!important;overflow:hidden!important}\n" +
               "@media print{html,body{width:297mm!important;height:190mm!important;min-height:0!important;margin:0!important;padding:0!important;overflow:hidden!important}.view{position:relative!important;width:297mm!important;height:190mm!important;margin:0!important;padding:0!important;overflow:hidden!important}.sheet{position:absolute!important;left:calc((297mm - 1055.62px)/2)!important;top:0!important;width:1123px!important;height:794px!important;min-width:1123px!important;min-height:794px!important;margin:0!important;transform:scale(.94)!important;transform-origin:top left!important;overflow:hidden!important;page-break-inside:avoid!important;break-inside:avoid-page!important}}";
-            printWin.document.open();
-            printWin.document.write("<!doctype html><html lang=\"ja\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
-              styles + "\n<style>\n" + extraCss + "\n</style></head><body><div class=\"view\">" + cloned.outerHTML + "</div></body></html>");
-            printWin.document.close();
+            // 印刷用HTMLは書き換え前に文字列として組み立て切る（スタンド
+            // アロンでは document.open() でカルテの iframe 自体が消える
+            // ため、組み立てを先に終える必要がある。文字列自体は従来と同一）。
+            var printHtml = "<!doctype html><html lang=\"ja\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
+              styles + "\n<style>\n" + extraCss + "\n</style></head><body><div class=\"view\">" + cloned.outerHTML + "</div></body></html>";
+            printDoc.open();
+            printDoc.write(printHtml);
+            printDoc.close();
             // Print only after every image (breed art, dog photo) has loaded.
-            await Promise.all(Array.prototype.map.call(printWin.document.images, function (img) {
+            await Promise.all(Array.prototype.map.call(printDoc.images, function (img) {
               if (img.complete) return Promise.resolve();
               return new Promise(function (resolve) { img.onload = resolve; img.onerror = resolve; });
             }));
             await new Promise(function (r) { setTimeout(r, 350); });
-            printWin.focus();
-            printWin.print();
+            if (isStandalone) {
+              window.print();
+            } else {
+              printWin.focus();
+              printWin.print();
+            }
           } catch (err) {
             alert("カルテのPDF保存画面を開けませんでした。もう一度お試しください。");
           }
