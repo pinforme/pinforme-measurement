@@ -9245,6 +9245,39 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
         };
 
         function f2(n) { return Math.round(n * 100) / 100; }
+        // ---------- タイル割り（r60: 開始位置の最適化で「ほぼ空白タイル」を無くす） ----------
+        // 従来は外接矩形の左上を固定の開始位置にして割っていたため、
+        // パーツの端の切れ端だけが入るタイル（輪郭がごくわずかしか
+        // 写らないページ）が生じることがあった。r60 ではタイルの総数
+        // （cols×rows = 外接矩形を覆う最小枚数）は変えず、開始位置
+        // （位相）だけをずらせるようにし、候補の中から
+        //   1. ほぼ空白タイルの数が最小
+        //   2. 一番中身の少ないタイルの中身（輪郭線の長さ）が最大
+        //   3. 従来の開始位置からの移動量が最小
+        // の順で一番良い配置を自動で選ぶ。全パーツ共通の方法で、
+        // パーツごとの例外処理はしない。
+        // 「ほぼ空白」の定義: タイル内に入るパーツ輪郭（裁断線＋縫い線
+        // ＋extra の線）の長さの合計が TILE_BLANK_MM (50mm = 校正マスの
+        // 一辺) 未満。位相をずらしても、タイル全体で外接矩形を重なり
+        // 15mm つきで覆うことは変わらないため、型紙の内容は失われない。
+        // 従来の開始位置でほぼ空白タイルが無いパーツは、開始位置を
+        // 変えない（従来と完全に同じ出力になる）。
+        var TILE_BLANK_MM = 50;
+        function tileSegClipLen(x1, y1, x2, y2, rx0, ry0, rx1, ry1) {
+          var t0 = 0, t1 = 1;
+          var dx = x2 - x1, dy = y2 - y1;
+          var p = [-dx, dx, -dy, dy];
+          var q = [x1 - rx0, rx1 - x1, y1 - ry0, ry1 - y1];
+          for (var i = 0; i < 4; i++) {
+            if (p[i] === 0) { if (q[i] < 0) return 0; }
+            else {
+              var t = q[i] / p[i];
+              if (p[i] < 0) { if (t > t1) return 0; if (t > t0) t0 = t; }
+              else { if (t < t0) return 0; if (t < t1) t1 = t; }
+            }
+          }
+          return Math.sqrt(dx * dx + dy * dy) * (t1 - t0);
+        }
         function tileGrid(part) {
           var xs = part.sa.map(function (p) { return p[0]; });
           var ys = part.sa.map(function (p) { return p[1]; });
@@ -9253,7 +9286,97 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
           var w = maxX - minX, h = maxY - minY;
           var cols = w <= TILE_W ? 1 : Math.ceil((w - TILE_W) / (TILE_W - OVERLAP)) + 1;
           var rows = h <= TILE_H ? 1 : Math.ceil((h - TILE_H) / (TILE_H - OVERLAP)) + 1;
-          return { minX: minX, minY: minY, cols: cols, rows: rows, total: cols * rows };
+          var grid = { minX: minX, minY: minY, cols: cols, rows: rows, total: cols * rows };
+          if (cols * rows <= 1) return grid;
+          var SX = TILE_W - OVERLAP, SY = TILE_H - OVERLAP;
+          // 位相をずらせる幅（総数を変えずに開始位置を動かせる範囲）
+          var exX = TILE_W + (cols - 1) * SX - w;
+          var exY = TILE_H + (rows - 1) * SY - h;
+          if (exX <= 0 && exY <= 0) return grid;
+          // パーツ輪郭の線分一覧（裁断線・縫い線は閉じた折れ線、extra は線分）
+          var segs = [];
+          [part.pts, part.sa].forEach(function (pts) {
+            if (!pts) return;
+            for (var i = 0; i < pts.length; i++) {
+              var a = pts[i], b = pts[(i + 1) % pts.length];
+              segs.push([a[0], a[1], b[0], b[1]]);
+            }
+          });
+          var re = /<line x1="(-?[0-9.]+)" y1="(-?[0-9.]+)" x2="(-?[0-9.]+)" y2="(-?[0-9.]+)"/g;
+          var em;
+          while ((em = re.exec(part.extra || "")) !== null) {
+            segs.push([parseFloat(em[1]), parseFloat(em[2]), parseFloat(em[3]), parseFloat(em[4])]);
+          }
+          if (!segs.length) return grid;
+          // 開始位置 (ox, oy) のときの各タイルの中身（輪郭線の長さ mm）を測り、
+          // ほぼ空白タイルの数と最小の中身を返す
+          function scoreAt(ox, oy) {
+            var nb = 0, mn = Infinity;
+            for (var r = 0; r < rows; r++) {
+              for (var c = 0; c < cols; c++) {
+                var x0 = minX - ox + c * SX, y0 = minY - oy + r * SY;
+                var x1 = x0 + TILE_W, y1 = y0 + TILE_H, L = 0;
+                for (var s2 = 0; s2 < segs.length; s2++) {
+                  var sg = segs[s2];
+                  if (Math.max(sg[0], sg[2]) < x0 || Math.min(sg[0], sg[2]) > x1 ||
+                      Math.max(sg[1], sg[3]) < y0 || Math.min(sg[1], sg[3]) > y1) continue;
+                  L += tileSegClipLen(sg[0], sg[1], sg[2], sg[3], x0, y0, x1, y1);
+                }
+                if (L < TILE_BLANK_MM) nb++;
+                if (L < mn) mn = L;
+              }
+            }
+            return { ox: ox, oy: oy, nb: nb, mn: Math.round(mn * 100) / 100 };
+          }
+          function tileBetter(a, b) {
+            if (!b) return true;
+            if (a.nb !== b.nb) return a.nb < b.nb;
+            if (a.mn !== b.mn) return a.mn > b.mn;
+            return (a.ox + a.oy) < (b.ox + b.oy);
+          }
+          var best = scoreAt(0, 0);
+          if (best.nb > 0) {
+            // 粗い候補（各軸 41 点）を全部測り、上位 5 候補（互いに
+            // 格子 1 つ以上離れたもの）のまわりを 1mm 刻みで詰める。
+            // 「一番中身の少ないタイル」は位相に対して滑らかに変わら
+            // ないため、最良点 1 点のまわりだけでは良い配置を取り
+            // こぼすことがあり、複数候補から詰める形にしている。
+            var N = 40, stepX = exX / N, stepY = exY / N, ci, cj;
+            var coarse = [];
+            for (ci = 0; ci <= N; ci++) {
+              for (cj = 0; cj <= N; cj++) {
+                var cand = scoreAt(stepX * ci, stepY * cj);
+                coarse.push(cand);
+                if (tileBetter(cand, best)) best = cand;
+              }
+            }
+            coarse.sort(function (a, b) {
+              if (a.nb !== b.nb) return a.nb - b.nb;
+              if (a.mn !== b.mn) return b.mn - a.mn;
+              return (a.ox + a.oy) - (b.ox + b.oy);
+            });
+            var starts = [];
+            for (var si = 0; si < coarse.length && starts.length < 5; si++) {
+              var cc = coarse[si], dup = false;
+              for (var sj = 0; sj < starts.length; sj++) {
+                if (Math.abs(starts[sj].ox - cc.ox) <= stepX && Math.abs(starts[sj].oy - cc.oy) <= stepY) { dup = true; break; }
+              }
+              if (!dup) starts.push(cc);
+            }
+            for (var sk = 0; sk < starts.length; sk++) {
+              var rx0 = Math.max(0, starts[sk].ox - stepX), rx1 = Math.min(exX, starts[sk].ox + stepX);
+              var ry0 = Math.max(0, starts[sk].oy - stepY), ry1 = Math.min(exY, starts[sk].oy + stepY);
+              for (var ox2 = rx0; ox2 <= rx1; ox2 += 1) {
+                for (var oy2 = ry0; oy2 <= ry1; oy2 += 1) {
+                  var cand2 = scoreAt(ox2, oy2);
+                  if (tileBetter(cand2, best)) best = cand2;
+                }
+              }
+            }
+          }
+          grid.minX = minX - best.ox;
+          grid.minY = minY - best.oy;
+          return grid;
         }
         function crossMark(x, y) {
           return '<path d="M ' + f2(x - 5) + " " + f2(y) + " L " + f2(x + 5) + " " + f2(y) +
@@ -9586,7 +9709,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-11-29-r59";
+        var BUILD_ID = "prod-2026-11-29-r60";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
