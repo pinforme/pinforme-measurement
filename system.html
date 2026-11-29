@@ -1693,6 +1693,11 @@
             <button class="dl-btn" id="pat-download" type="button" disabled>型紙SVGをダウンロード</button>
             <button class="dl-btn ghost" id="pat-print-save" type="button" disabled>A4で印刷する（分割）</button>
           </div>
+          <div class="pat-print-corr" style="margin-top:14px">
+            <label for="pat-print-corr-mm">印刷の補正（プリンタで印刷が縮む場合）</label>
+            <div>四角50mmが実測 <input type="number" id="pat-print-corr-mm" min="30" max="70" step="0.5" inputmode="decimal" placeholder="例：47"> mm で出る</div>
+            <p class="hint">印刷すると全体が縮んでしまうプリンタ用です。まず補正なし（空欄）で印刷し、最初のページの四角（校正マス）の一辺を測って、その実測の数字をここに入れてください。型紙全体を 50÷実測 の倍率に拡大してから分割し、四角も拡大して描きます（印刷後に四角が50mmになっていれば、型紙は実寸どおりです）。入れた数字はこの端末に保存され、次回もそのまま使われます。空欄にすると補正なし（これまで通り）です。</p>
+          </div>
           <p class="hint" style="margin-top:10px">SVGは実寸で保存されます（幅と高さにmm単位の寸法入り）。対応ソフトで開くと、そのまま実寸で表示されます。画面で文字が小さい場合は、ダウンロードしたファイルで確認してください。</p>
           <p class="hint">印刷の前提はA4判です。「A4で印刷する（分割）」を押すと印刷用の画面が開き、続けて印刷画面が出ます。印刷画面が出ない時は、印刷用画面の上の「印刷する」ボタンを押してください。印刷画面の共有ボタンから「ファイルに保存」を選ぶとPDFで保存できます。終わったら印刷用画面の上の「管理画面に戻る」で戻れます。型紙は実寸のままA4用紙（余白10mm）に分割されます（ページ同士に15mmの重なりがあり、各ページに通し番号と位置合わせの十字マークが付きます）。プリンタの設定は倍率100%（実際のサイズ）にし、最初のページの校正マスが一辺5cmで印刷されるか確認してください。</p>
         </div>
@@ -7951,24 +7956,92 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             '" stroke="#c22" stroke-width="0.4" fill="none"/>' +
             '<circle cx="' + f2(x) + '" cy="' + f2(y) + '" r="1.6" fill="none" stroke="#c22" stroke-width="0.4"/>';
         }
+        // ---------- 印刷の補正（r52） ----------
+        // プリンタによっては、倍率100%（実際のサイズ）で印刷しても
+        // 全体が縮んで出る（校正マス50mmが実測47mmなど。余白なし設定
+        // でも余白が残るプリンタでは、設定では直らない）。その場合は
+        // 型紙画面の「印刷の補正」に実測の数字を入れてもらい、型紙の
+        // 幾何をタイリングの前に 50÷実測 倍へ拡大してから分割する。
+        // タイルごとに拡大すると合わせ目がずれるため、必ず全体を
+        // 拡大してから tileGrid に渡す。校正マスも補正込みで描く
+        // （実測47ならファイル上で53.19mm。印刷で50mmになる）。
+        // 補正なし（空欄・50・30〜70の範囲外）なら従来と完全に同じ
+        // 出力になる（parts は cp.parts をそのまま使う）。
+        var PRINT_CORR_KEY = "PINFORME_ADMIN_PRINT_CORR_V1";
+        var patPrintCorrInput = document.getElementById("pat-print-corr-mm");
+        if (patPrintCorrInput) {
+          try {
+            var savedCorrMm = localStorage.getItem(PRINT_CORR_KEY);
+            if (savedCorrMm) patPrintCorrInput.value = savedCorrMm;
+          } catch (e) {}
+          patPrintCorrInput.addEventListener("change", function () {
+            try {
+              var v = String(patPrintCorrInput.value || "").trim();
+              if (v) localStorage.setItem(PRINT_CORR_KEY, v);
+              else localStorage.removeItem(PRINT_CORR_KEY);
+            } catch (e) {}
+          });
+        }
+        function patCorrMm() {
+          var v = NaN;
+          if (patPrintCorrInput && patPrintCorrInput.value !== undefined && String(patPrintCorrInput.value).trim() !== "") {
+            v = parseFloat(patPrintCorrInput.value);
+          }
+          if (!isFinite(v)) {
+            try {
+              var s = localStorage.getItem(PRINT_CORR_KEY);
+              if (s) v = parseFloat(s);
+            } catch (e) {}
+          }
+          if (!isFinite(v) || v < 30 || v > 70 || v === 50) return 0;
+          return v;
+        }
+        // extra に入るのはリブの折り線（<line x1 y1 x2 y2>）だけ。
+        // 座標属性の数字だけを倍率する（線の太さなどは変えない）。
+        function patScaleExtra(extra, k) {
+          if (!extra) return extra;
+          return extra.replace(/((?:x1|x2|y1|y2|cx|cy|x|y)=")([0-9.]+)(")/g, function (m, a, num, b) {
+            return a + f2(parseFloat(num) * k) + b;
+          });
+        }
+        function patScaledPart(part, k) {
+          var q = {};
+          for (var key in part) q[key] = part[key];
+          q.pts = part.pts.map(function (p) { return [p[0] * k, p[1] * k]; });
+          q.sa = part.sa.map(function (p) { return [p[0] * k, p[1] * k]; });
+          q.cx = part.cx * k;
+          q.cy = part.cy * k;
+          q.extra = patScaleExtra(part.extra || "", k);
+          return q;
+        }
         function buildPrintHTML() {
           var cp = currentPattern;
-          var grids = cp.parts.map(tileGrid);
-          var layout = cp.parts.map(function (p, i) {
+          var corrMm = patCorrMm();
+          var corrK = corrMm ? 50 / corrMm : 1;
+          var parts = corrMm ? cp.parts.map(function (p) { return patScaledPart(p, corrK); }) : cp.parts;
+          var grids = parts.map(tileGrid);
+          var layout = parts.map(function (p, i) {
             return p.short + " " + grids[i].cols + "列×" + grids[i].rows + "段＝" + grids[i].total + "ページ";
           }).join(" ／ ");
           var pages = [];
           var infoPs = cp.info.map(function (t) { return "<p>" + t + "</p>"; }).join("");
+          var sqMm = corrMm ? 50 * corrK : 50;
+          var sqBox = f2(sqMm + 10);
+          var corrNote = corrMm ?
+            '<p class="pp-note">【印刷の補正版】この型紙は、四角50mmが実測' + corrMm + 'mmに印刷されるプリンタに合わせて、型紙全体を50÷' + corrMm + '倍（約' + (Math.round(corrK * 1000) / 1000) + '倍）に拡大してから分割した補正版です。四角は' + f2(sqMm) + 'mmで描いてあります。印刷後に四角の一辺が50mmになっているか、必ず定規で測ってください。50mmになっていれば、型紙は実寸どおりです。</p>' : "";
+          var calNote = corrMm ?
+            '<p class="pp-note">【校正マス】印刷後にこのマスの一辺を定規で測り、5cm（50mm）になっているか確認してください。違う場合は、管理画面の型紙画面で「印刷の補正」の実測の数字を見直して、印刷し直してください。</p>' :
+            '<p class="pp-note">【校正マス】印刷後にこのマスの一辺を定規で測り、5cm（50mm）になっているか確認してください。違う場合は、プリンタの設定で倍率を100%（実際のサイズ）に直して、印刷し直してください。</p>';
           pages.push(
             '<div class="print-page">' +
             '<div class="pp-head"><span>PINFORME 型紙 ' + cp.name + '</span><span>印刷の確認ページ</span><span>A4判</span></div>' +
             '<div class="pp-info">' + infoPs + "</div>" +
-            '<svg width="60mm" height="60mm" viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg"><rect x="5" y="5" width="50" height="50" fill="none" stroke="#000" stroke-width="0.5"/></svg>' +
-            '<p class="pp-note">【校正マス】印刷後にこのマスの一辺を定規で測り、5cm（50mm）になっているか確認してください。違う場合は、プリンタの設定で倍率を100%（実際のサイズ）に直して、印刷し直してください。</p>' +
+            '<svg width="' + sqBox + 'mm" height="' + sqBox + 'mm" viewBox="0 0 ' + sqBox + " " + sqBox + '" xmlns="http://www.w3.org/2000/svg"><rect x="5" y="5" width="' + f2(sqMm) + '" height="' + f2(sqMm) + '" fill="none" stroke="#000" stroke-width="0.5"/></svg>' +
+            corrNote + calNote +
             '<p class="pp-note">【貼り合わせ】ページ構成は ' + layout + ' です。同じ部位のページを番号順に並べ、重なる部分（15mm）にある赤い十字マーク同士をぴったり合わせて貼ると、実寸の型紙になります。実線が裁断線、点線が縫い線（縫い代1cm）です。</p>' +
             "</div>"
           );
-          cp.parts.forEach(function (part, pi) {
+          parts.forEach(function (part, pi) {
             var g = grids[pi];
             var n = 0;
             for (var r = 0; r < g.rows; r++) {
@@ -7988,7 +8061,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
                 var pos = g.total > 1 ? "（" + (r + 1) + "行目・" + (c + 1) + "列目）" : "";
                 pages.push(
                   '<div class="print-page">' +
-                  '<div class="pp-head"><span>PINFORME 型紙 ' + cp.name + '</span><span>' + part.short + " " + n + "/" + g.total + pos + '</span><span>実寸印刷・倍率100%</span></div>' +
+                  '<div class="pp-head"><span>PINFORME 型紙 ' + cp.name + '</span><span>' + part.short + " " + n + "/" + g.total + pos + '</span><span>実寸印刷・倍率100%' + (corrMm ? "【補正版】" : "") + '</span></div>' +
                   '<svg width="190mm" height="268mm" viewBox="' + f2(x0) + " " + f2(y0) + ' 190 268" xmlns="http://www.w3.org/2000/svg">' +
                   '<path d="' + pathFrom(part.pts, true) + '" fill="none" stroke="#999" stroke-width="0.35" stroke-dasharray="2.2 1.8"/>' +
                   '<path d="' + pathFrom(part.sa, true) + '" fill="' + part.fill + '" fill-opacity="0.35" stroke="' + part.stroke + '" stroke-width="0.6"/>' +
@@ -8103,10 +8176,11 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             "    }" +
             "    if (svg) {" +
             "      y += 2 * S;" +
+            "      var svgMm = parseFloat(svg.getAttribute(\"width\")) || 60;" +
             "      var r = await patSvgImage(svg);" +
-            "      ctx.drawImage(r.img, 0, y, 60 * S, 60 * S);" +
+            "      ctx.drawImage(r.img, 0, y, svgMm * S, svgMm * S);" +
             "      URL.revokeObjectURL(r.url);" +
-            "      y += 65 * S;" +
+            "      y += (svgMm + 5) * S;" +
             "    }" +
             "    var notes = pageEl.querySelectorAll(\".pp-note\");" +
             "    for (i = 0; i < notes.length; i++) {" +
@@ -8207,7 +8281,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-11-29-r51";
+        var BUILD_ID = "prod-2026-11-29-r53";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
@@ -10084,12 +10158,17 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
            the record, dog row as fallback — see ownerNameOf) and passed
            through as stored (e.g. 匿名希望）, exactly as the navi itself
            prints it; it is rendered only when the karte is opened.
+           The v2 block (update history / revision markers / purpose) is
+           rebuilt from the rows by buildKarteV2 below: the history the
+           navi receives is not a stored column, but every v2-era row
+           carries pinforme_v2_meta, field_measured_on and
+           updated_fields (all inside the existing select=* fetch) and
+           stores the full accumulated values, which covers everything
+           the karte renders from the v2 block.
            Not reproducible from admin data (shown blank on the karte):
-           the v2 block (update history / revision markers / purpose —
-           derived on the customer's device at submission time), dog
-           appearance and name suffix (only used when a matching column
-           exists on the rows), and the photo unless a Storage path is
-           stored on the record. */
+           dog appearance and name suffix (only used when a matching
+           column exists on the rows), and the photo unless a Storage
+           path is stored on the record. */
         var KARTE_FIELD_GROUPS = [["neck"],["chest"],["waist"],["back_length"],["front_length"],
           ["front_leg_girth_up","front_leg_girth_low"],["hind_leg_girth_up","hind_leg_girth_low"],
           ["front_leg_length_1","front_leg_length_2","front_leg_length_3"],
@@ -10097,6 +10176,134 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
           ["neck_length"],["snood_length"],["head_girth"],["front_leg_spacing"],["mid_neck"],["tail_girth"]];
         function karteAvg(v) {
           return (v === null || v === undefined || v === "" || !isFinite(Number(v))) ? "" : (Math.round(Number(v) * 10) / 10).toFixed(1);
+        }
+        /* ---------- karte v2 block (update history / revision markers) ----------
+           Rebuilds, from the admin-fetched rows, the same v2 block the
+           navi's collectKarteV2() assembles in its 'karte' (baseline)
+           mode. The history array itself is not a stored column (the
+           navi receives it from the key-gated snapshot RPC), but each
+           v2-era row carries pinforme_v2_meta (changes /
+           field_confirmed_on / purpose), field_measured_on and
+           updated_fields — all already inside the select=* fetch — and
+           every row stores the full accumulated values, so an event's
+           before/after values come from the rows around it. Revision
+           numbers are the record's position in the dog's chronological
+           record sequence, matching the server-issued revisions for
+           v2-era dogs. Not stored on the rows, so derived by the same
+           rules the navi applies at submission time: the event kind
+           (first record / additions only / otherwise) and a field's
+           mark when meta.changes lacks one (added when there was no
+           previous value, re-measured otherwise). manualItems is not
+           stored, so the template's "added by choice" label nuance is
+           not reproduced. A displayed record without pinforme_v2_meta
+           (pre-v2 data) yields no v2 block and renders as before. */
+        var KARTE_PRODUCT_LABELS = { undecided: "未定（基本5項目）", research: "必須5項目＋任意の追加10項目", tank: "タンクトップ（5項目）", short: "半袖（8項目）", long: "長袖（8項目）", turtle: "タートルネック（8項目）", romper: "ロンパース（15項目）", tshirt: "Tシャツ（6項目）", raglan: "ラグラン長袖（7項目）", hoodie: "パーカー（8項目）", pants: "ズボン（4項目）" };
+        var KARTE_PRODUCT_ITEMS = { undecided: 5, research: 15, tank: 5, short: 8, long: 8, turtle: 8, romper: 15, tshirt: 6, raglan: 7, hoodie: 8, pants: 4 };
+        var KARTE_FIELD_ORDER = {};
+        KARTE_FIELD_GROUPS.forEach(function (fs, gi) { fs.forEach(function (f) { KARTE_FIELD_ORDER[f] = gi; }); });
+        function karteJsonObj(v) {
+          if (!v) return null;
+          if (typeof v === "object") return Array.isArray(v) ? null : v;
+          try { var p = JSON.parse(v); return (p && typeof p === "object" && !Array.isArray(p)) ? p : null; } catch (e) { return null; }
+        }
+        function karteJsonArr(v) {
+          if (!v) return null;
+          if (Array.isArray(v)) return v;
+          try { var p = JSON.parse(v); return Array.isArray(p) ? p : null; } catch (e) { return null; }
+        }
+        function karteNum(v) {
+          return (v === null || v === undefined || v === "" || !isFinite(Number(v))) ? null : Number(v);
+        }
+        function buildKarteV2(d, l) {
+          var meta = karteJsonObj(l && l.pinforme_v2_meta);
+          if (!meta) return null;
+          var asc = historyOf(d.id).slice().reverse(); // oldest first
+          var li = -1;
+          for (var i = 0; i < asc.length; i++) if (String(asc[i].id) === String(l.id)) { li = i; break; }
+          if (li < 0) return null;
+          var events = []; // ascending, one per v2-era record up to l
+          var prev = null;
+          for (var k = 0; k <= li; k++) {
+            var r = asc[k];
+            var rm = karteJsonObj(r.pinforme_v2_meta);
+            if (rm) {
+              var changes = karteJsonArr(rm.changes) || [];
+              var markOf = {};
+              var fieldSet = [];
+              changes.forEach(function (u) {
+                if (u && typeof u.field === "string" && KARTE_FIELD_ORDER.hasOwnProperty(u.field) && !markOf.hasOwnProperty(u.field)) {
+                  markOf[u.field] = u.mark; fieldSet.push(u.field);
+                }
+              });
+              if (!fieldSet.length) {
+                (karteJsonArr(r.updated_fields) || []).forEach(function (f) {
+                  if (typeof f === "string" && KARTE_FIELD_ORDER.hasOwnProperty(f) && fieldSet.indexOf(f) < 0) fieldSet.push(f);
+                });
+              }
+              fieldSet.sort(function (a, b) { return KARTE_FIELD_ORDER[a] - KARTE_FIELD_ORDER[b]; });
+              var updates = fieldSet.map(function (f) {
+                var before = prev ? karteNum(prev[f]) : null;
+                var after = karteNum(r[f]);
+                return { field: f, mark: markOf[f] || (before === null ? "＋" : "↻"), before: before, after: after };
+              });
+              var product = (typeof rm.purpose === "string" && rm.purpose) ? rm.purpose : "research";
+              var kind;
+              if (k === 0) kind = "初回登録";
+              else if (!updates.length) kind = "体型変化なしを確認";
+              else if (updates.every(function (u) { return u.mark === "＋"; })) kind = "未採寸項目の追加";
+              else kind = "追加・再採寸";
+              events.push({ id: String(r.id), revision: k, date: measuredDate(r), kind: kind, product: product,
+                purposeLabel: KARTE_PRODUCT_LABELS[product] || "", selectedCount: 0, hasUnmeasured: false,
+                manualItems: [], change: "", updates: updates });
+            }
+            prev = r;
+          }
+          if (!events.length) return null;
+          var firstEv = events[0];
+          var itemCount = KARTE_PRODUCT_ITEMS[firstEv.product] || 15;
+          var firstGroups = {};
+          firstEv.updates.forEach(function (u) { firstGroups[KARTE_FIELD_ORDER[u.field]] = 1; });
+          firstEv.selectedCount = itemCount;
+          firstEv.hasUnmeasured = Object.keys(firstGroups).length < itemCount;
+          var lastEv = events[events.length - 1];
+          var marks = {};
+          lastEv.updates.forEach(function (u) { marks[u.field] = u.mark; });
+          var dates = karteJsonObj(l.field_measured_on) || {};
+          var confirmed = karteJsonObj(meta.field_confirmed_on) || {};
+          var history = events.slice().reverse().slice(0, 3); // newest first, last 3
+          var measuredGroups = {};
+          lastEv.updates.forEach(function (u) { measuredGroups[KARTE_FIELD_ORDER[u.field]] = 1; });
+          var registeredGroups = {};
+          KARTE_FIELD_GROUPS.forEach(function (fs, gi) {
+            if (fs.some(function (f) { return karteNum(l[f]) !== null; })) registeredGroups[gi] = 1;
+          });
+          var groupExtra = {};
+          KARTE_FIELD_GROUPS.forEach(function (fs) {
+            fs.forEach(function (f) {
+              var revs = [];
+              history.forEach(function (ev) {
+                if (ev.revision > 0) ev.updates.forEach(function (u) { if (u.field === f) revs.push({ revision: ev.revision, mark: u.mark }); });
+              });
+              revs.reverse();
+              groupExtra[f] = {
+                measuredOn: dates[f] || "", confirmedOn: confirmed[f] || "", mark: marks[f] || "",
+                revisions: revs, source: marks[f] ? "measured" : "previous"
+              };
+            });
+          });
+          return {
+            v2: {
+              initialPurpose: KARTE_PRODUCT_LABELS[firstEv.product] || "目的未記録",
+              registeredCount: Object.keys(registeredGroups).length,
+              measuredCount: Object.keys(measuredGroups).length,
+              product: KARTE_PRODUCT_LABELS[lastEv.product] || "",
+              selected: [],
+              history: history,
+              dates: dates, confirmed: confirmed, marks: marks, change: "",
+              recordDate: measuredDate(l)
+            },
+            groupExtra: groupExtra
+          };
         }
         function buildKarteData(d, rec) {
           var l = rec || latestOf(d.id);
@@ -10114,7 +10321,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
           var name = dogNameOf(d);
           var suffix = String((d && d.suffix) || (l && l.suffix) || "");
           var date = l ? measuredDate(l) : "";
-          return {
+          var data = {
             createdAt: new Date().toISOString(),
             measuredOn: date,
             owner: ownerNameOf(d, l),
@@ -10129,6 +10336,20 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             averages: averages,
             date: date
           };
+          var v2b = buildKarteV2(d, l);
+          if (v2b) {
+            measurements.forEach(function (m, i) {
+              m.groups.forEach(function (g, j) {
+                var ex = v2b.groupExtra[KARTE_FIELD_GROUPS[i][j]];
+                if (ex) {
+                  g.measuredOn = ex.measuredOn; g.confirmedOn = ex.confirmedOn;
+                  g.mark = ex.mark; g.revisions = ex.revisions; g.source = ex.source;
+                }
+              });
+            });
+            data.v2 = v2b.v2;
+          }
+          return data;
         }
         async function fetchKartePhotoDataUrl(path, tok) {
           try {
