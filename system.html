@@ -4049,6 +4049,20 @@ function pgvChestMoveFn(piece, deltaMm) {
     return [x + (x >= cx ? deltaMm * f : -deltaMm * f), y];
   };
 }
+function pgvApplyChest(piece, deltaMm) {
+  // r54: 胸囲の移動に変位勾配キャップ（隣接変位差 ≤ 区間長×0.85、平均変位は
+  // 保存）を付けて適用する（Python fix-front-top/pattern_gen.py apply_chest
+  // と同一。首スケールの pgvMoveNeckScale と同じ物差し）。上限が無いと脇の
+  // ランプ帯を横切る鎖で隣接変位差が区間長を超え、輪郭が折れ返る（裾角の
+  // 牙・袖ぐり鎖の折れ）。移動場そのものは pgvChestMoveFn と同一。
+  const fn = pgvChestMoveFn(piece, deltaMm);
+  function applyLayer(verts) {
+    let disps = verts.map(p => { const q = fn(p[0], p[1]); return [q[0] - p[0], q[1] - p[1]]; });
+    disps = pgvCapDispGradient(verts, disps);
+    return verts.map((p, i) => [p[0] + disps[i][0], p[1] + disps[i][1]]);
+  }
+  return { name: piece.name, sew: applyLayer(piece.sew), cut: applyLayer(piece.cut) };
+}
 function pgvLoopCum(verts) {
   const P = pgvCopyPts(verts);
   if (P.length > 1 && Math.hypot(P[0][0] - P[P.length - 1][0], P[0][1] - P[P.length - 1][1]) < 0.01) P.pop();
@@ -4335,8 +4349,8 @@ function pgvFairPieces(pieces) {
 // pattern_gen._adjust_once
 function pgvAdjustOnce(pieces, targets, chestGoal, neckGoal, baseDiffs, rep) {
   function chestWith(delta) {
-    const pf = pgvApplyMove(pieces["前身頃"], pgvChestMoveFn(pieces["前身頃"], delta));
-    const pb = pgvApplyMove(pieces["後ろ身頃"], pgvChestMoveFn(pieces["後ろ身頃"], delta));
+    const pf = pgvApplyChest(pieces["前身頃"], delta);
+    const pb = pgvApplyChest(pieces["後ろ身頃"], delta);
     return pgvMeasure({ "前身頃": pf, "後ろ身頃": pb }).chest;
   }
   let delta = 0;
@@ -4348,8 +4362,8 @@ function pgvAdjustOnce(pieces, targets, chestGoal, neckGoal, baseDiffs, rep) {
     }
     delta = (lo + hi) / 2;
   }
-  pieces["前身頃"] = pgvApplyMove(pieces["前身頃"], pgvChestMoveFn(pieces["前身頃"], delta));
-  pieces["後ろ身頃"] = pgvApplyMove(pieces["後ろ身頃"], pgvChestMoveFn(pieces["後ろ身頃"], delta));
+  pieces["前身頃"] = pgvApplyChest(pieces["前身頃"], delta);
+  pieces["後ろ身頃"] = pgvApplyChest(pieces["後ろ身頃"], delta);
   rep.chest_delta_mm = Math.round((rep.chest_delta_mm + delta) * 100) / 100;
 
   if (Math.abs(pgvNeckArcLen(pieces) - neckGoal) > 0.05) {
@@ -5268,30 +5282,41 @@ function pgvNormAngle(a) {
   return a;
 }
 function pgvPlaceOnArc(seg) {
+  // r54: 不変量を「区間の長さ」から「区間の深さ（弦からの最大距離＝矢高）」
+  // へ変更（Python fix-front-top/armhole_rearc.py place_on_arc と同一）。
+  // 長さ基準の円弧は、丈の移動で長さが膨らんだ生成鎖を中央で深くし、
+  // 左右の鎖を内側へ押し込んでアーチ間を狭くしていた。深さの保存は
+  // 土台OEMの鎖（円弧より平ら）にも合う。置き直し後の鎖は円弧そのもの
+  // なので、§F（最終形自身の長さから決まる円弧とのずれ）は従来どおり。
   const n = seg.length;
   if (n <= 2) return pgvCopyPts(seg);
   const A = seg[0], B = seg[n - 1];
-  const cum = [0];
-  for (let i = 1; i < n; i++) cum.push(cum[i - 1] + pgvDist(seg[i], seg[i - 1]));
-  const L = cum[cum.length - 1];
   const d = pgvDist(A, B);
-  if (L <= d * 1.0005 || d < 1e-9) {
-    if (d < 1e-9) return pgvCopyPts(seg);
+  if (d < 1e-9) return pgvCopyPts(seg);
+  const ux = (B[0] - A[0]) / d, uy = (B[1] - A[1]) / d;
+  const vx = -uy, vy = ux; // 弦に垂直な単位ベクトル
+  const offs = seg.map(p => (p[0] - A[0]) * vx + (p[1] - A[1]) * vy);
+  let imax = 0;
+  for (let i = 1; i < n; i++) if (Math.abs(offs[i]) > Math.abs(offs[imax])) imax = i;
+  const s = offs[imax]; // 符号付き矢高（最も深い点の側と深さ）
+  if (Math.abs(s) <= d * 0.0005) {
     return seg.map((_, i) => [A[0] + (B[0] - A[0]) * (i / (n - 1)), A[1] + (B[1] - A[1]) * (i / (n - 1))]);
   }
-  const r = pgvArcCircle(seg);
-  if (r === null) return pgvCopyPts(seg);
-  const [cx, cy, R] = r;
+  const R = (s * s + (d / 2) * (d / 2)) / (2 * Math.abs(s));
+  const sgn = s > 0 ? 1 : -1;
+  const mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2;
+  // 円の中心は弦の中点から深さと反対側へ (R - |s|)
+  const cx = mx - sgn * vx * (R - Math.abs(s)), cy = my - sgn * vy * (R - Math.abs(s));
   const a0 = Math.atan2(A[1] - cy, A[0] - cx);
   const a1 = Math.atan2(B[1] - cy, B[0] - cx);
-  const ref = seg[Math.floor(n / 2)];
+  const ref = seg[imax];
   const s1 = pgvNormAngle(a1 - a0);
   let best = null;
-  for (const s of [s1, s1 > 0 ? s1 - 2 * Math.PI : s1 + 2 * Math.PI]) {
-    const mid = a0 + s / 2;
+  for (const sw of [s1, s1 > 0 ? s1 - 2 * Math.PI : s1 + 2 * Math.PI]) {
+    const mid = a0 + sw / 2;
     const pm = [cx + R * Math.cos(mid), cy + R * Math.sin(mid)];
     const dd = pgvDist(pm, ref);
-    if (best === null || dd < best[0]) best = [dd, s];
+    if (best === null || dd < best[0]) best = [dd, sw];
   }
   const sweep = best[1];
   const out = [];
@@ -8281,7 +8306,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-11-29-r53";
+        var BUILD_ID = "prod-2026-11-29-r54";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
