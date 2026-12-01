@@ -8,7 +8,7 @@
 
 <script id="pinforme-latest-version-guard">
 (function(){
-  const PINFORME_BUILD_ID="20261119-navi-v4-b51";
+  const PINFORME_BUILD_ID="20261201-navi-v4-b52";
 
   function forceFresh(reason){
     try{
@@ -481,8 +481,8 @@ label.confirm input{margin-top:4px;width:20px;height:20px;flex:none}
         <button type="button" class="suffix" data-value="ちゃん">ちゃん</button>
         <input type="hidden" id="dogSuffix" value="くん">
       </div></div>
-    <div class="field"><label for="dogBreed">犬種 <span class="req">必須</span></label><select id="dogBreed"><option value="">選んでください</option><option value="ミニチュアピンシャー">ミニチュアピンシャー</option><option value="イタリアングレーハウンド">イタリアングレーハウンド</option><option value="ミニチュアダックスフンド">ミニチュアダックスフンド</option><option value="カニンヘンダックスフンド">カニンヘンダックスフンド</option><option value="スタンダードダックスフンド">スタンダードダックスフンド</option><option value="トイマンチェスターテリア">トイマンチェスターテリア</option><option value="ポメラニアン">ポメラニアン</option><option value="その他">その他</option></select></div>
-    <div class="field" id="dogBreedOtherField" hidden><label for="dogBreedOther">犬種を入力</label><input id="dogBreedOther" type="text" placeholder="犬種を入力"></div>
+    <div class="field"><label for="dogBreed">犬種 <span class="req">必須</span></label><select id="dogBreed"><option value="">選んでください</option><option value="ミニチュアピンシャー">ミニチュアピンシャー</option><option value="イタリアングレーハウンド">イタリアングレーハウンド</option><option value="ミニチュアダックスフンド">ミニチュアダックスフンド</option><option value="カニンヘンダックスフンド">カニンヘンダックスフンド</option><option value="スタンダードダックスフンド">スタンダードダックスフンド</option><option value="トイマンチェスターテリア">トイマンチェスターテリア</option><option value="ポメラニアン">ポメラニアン</option><option value="その他">その他</option></select><div class="note">ミックスの子・犬種が分からない子は「その他」を選んでください。犬種が分からなくても登録できます。</div></div>
+    <div class="field" id="dogBreedOtherField" hidden><label for="dogBreedOther">犬種を入力</label><input id="dogBreedOther" type="text" placeholder="例）チワワ×ダックス"><div class="note">ミックスの子は、分かる範囲で親の犬種を書いてください。分からなければ「不明」で大丈夫です。</div></div>
     <fieldset id="pinDogAppearance" hidden><legend>耳と尻尾のタイプ <span class="req">必須</span></legend>
       <p class="note">愛犬に近いものを1つ選んでください。</p>
       <div class="appearance-grid">
