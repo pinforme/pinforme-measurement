@@ -6233,6 +6233,21 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
           const CL = B[61], CR = B[121];
           const uvCL = uv(CL), uvCR = uv(CR);
           const uCornerMean = (uvCL[0] + uvCR[0]) / 2;
+          // r62 再発防止（2026-12-03 の左右対称監査の指摘：脚の外側に
+          // 0.7〜2.7mm の左右差）：土台の身頃はポリラインとして対称でも、
+          // 裾角の頂点 B[61] / B[121] は軸方向の位置が左右で 0.7〜2.5mm
+          // ずれていて（頂点の取り方の左右差）、脚の構築が各側の角を
+          // そのまま使うと左右差を引き継ぐ。そこで角は左右で1つの定義
+          // （u は両角の平均＝従来から LEG_LEN が使う値、|v| も両角の
+          // 平均）に揃えてから両側の角を作り直し、輪郭の角頂点自体も
+          // その点に置き換える。脚の開始方向も、揃えた角で測り直した
+          // 方向を uv 座標で鏡像平均して両側で使う。左右で作りが違う
+          // 余地を残さないための構造（どちらか片側だけの値で作らない）。
+          const vCornerMean = (Math.abs(uvCL[1]) + Math.abs(uvCR[1])) / 2;
+          const uvCLS = [uCornerMean, uvCL[1] < 0 ? -vCornerMean : vCornerMean];
+          const uvCRS = [uCornerMean, uvCR[1] < 0 ? -vCornerMean : vCornerMean];
+          const CLS = fromUv(uvCLS[0], uvCLS[1]);
+          const CRS = fromUv(uvCRS[0], uvCRS[1]);
           const theta = PGR_THETA_DEG * Math.PI / 180;
           const uApex = uv(hemc)[0];
           const APEX = hemc;
@@ -6240,8 +6255,16 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
           if (!(denom > 0)) return null;
           const LEG_LEN = (uApex - uCornerMean) / denom;
           if (!(LEG_LEN > 0) || !isFinite(LEG_LEN)) return null;
-          const sideDirL = pgrUnit([B[61][0] - B[60][0], B[61][1] - B[60][1]]);
-          const sideOutR = pgrUnit([B[122][0] - B[121][0], B[122][1] - B[121][1]]);
+          function dirToUv(d) { return [d[0] * axis[0] + d[1] * axis[1], d[0] * perp[0] + d[1] * perp[1]]; }
+          const sideDirLRaw = pgrUnit([CLS[0] - B[60][0], CLS[1] - B[60][1]]);
+          const sideOutRRaw = pgrUnit([B[122][0] - CRS[0], B[122][1] - CRS[1]]);
+          const dUvL = dirToUv(sideDirLRaw);
+          const dUvR = dirToUv([-sideOutRRaw[0], -sideOutRRaw[1]]);
+          const dUvAvg = pgrUnit([(dUvL[0] + dUvR[0]) / 2, (dUvL[1] - dUvR[1]) / 2]);
+          const sideDirLXy = dirFromUv(dUvAvg[0], dUvAvg[1]);
+          const sideOutRXy = dirFromUv(dUvAvg[0], -dUvAvg[1]);
+          const sideDirL = sideDirLXy;
+          const sideOutR = [-sideOutRXy[0], -sideOutRXy[1]];
           function buildSide(corner, cornerUv, s, startDirXy) {
             const dUv = [Math.cos(theta), s * Math.sin(theta)];
             const dXy = dirFromUv(dUv[0], dUv[1]);
@@ -6268,8 +6291,8 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             const inner = pgrBlendToProfile(innerCubic, innerProf);
             return { outer: outer, Oout: Oout, Oin: Oin, inner: inner, MrUv: MrUv, MoUv: MoUv };
           }
-          const L = buildSide(CL, uvCL, 1, sideDirL);
-          const R = buildSide(CR, uvCR, -1, [-sideOutR[0], -sideOutR[1]]);
+          const L = buildSide(CLS, uvCLS, 1, sideDirL);
+          const R = buildSide(CRS, uvCRS, -1, [-sideOutR[0], -sideOutR[1]]);
           const sew = [], prov = [];
           function push(pt, pr) { sew.push(pt); prov.push(pr); }
           for (let i = 0; i < 62; i++) push(B[i], ["orig", i]);
@@ -6283,19 +6306,50 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
           const revOuterR = R.outer.slice().reverse();
           for (const p of revOuterR.slice(1, revOuterR.length - 1)) push(p, ["new", -1]);
           for (let i = 121; i < B.length; i++) push(B[i], ["orig", i]);
-          const dists = prov.map(pr => pr[0] === "orig" ? SAorig[pr[1]] : PGR_SA_MM);
-          const mycut = pgrOffsetPolygonDists(sew, dists);
+          // 輪郭の角頂点も、左右で揃えた角（CLS / CRS）に置き換える
+          // （r62。脚の付け根が土台の角の左右差を引き継がないように）。
           const k61 = prov.findIndex(pr => pr[0] === "orig" && pr[1] === 61);
           const k121 = prov.findIndex(pr => pr[0] === "orig" && pr[1] === 121);
+          if (k61 < 0 || k121 < 0) return null;
+          sew[k61] = [CLS[0], CLS[1]];
+          sew[k121] = [CRS[0], CRS[1]];
+          const dists = prov.map(pr => pr[0] === "orig" ? SAorig[pr[1]] : PGR_SA_MM);
+          dists[k61] = pgrMinDistOutline(CLS, Bcut);
+          dists[k121] = pgrMinDistOutline(CRS, Bcut);
+          const mycut = pgrOffsetPolygonDists(sew, dists);
           function nearestIdx(P, p) {
             let bi = 0, bd = Infinity;
             for (let i = 0; i < P.length; i++) { const d = pgrDist(P[i], p); if (d < bd) { bd = d; bi = i; } }
             return bi;
           }
           const c61 = nearestIdx(Bcut, mycut[k61]);
-          const c121 = nearestIdx(Bcut, mycut[k121]);
+          // r62：右側の継ぎ目は、左側で選んだ点の鏡像点そのものを挿入
+          // して決める。左右で独立に最近点を選ぶと、Bcut の頂点の取り
+          // 方の左右差で片側だけ継ぎ目がずれる（2026-12-03 監査で右側
+          // だけ 1.7〜2.2mm の段差を確認）。鏡像に最も近い頂点への
+          // 吸着でも、角付近は Bcut の頂点間隔が粗く（実測で10mm超）
+          // 最大2.2mm 残るため、鏡像点をそのまま挿入し、鏡像点が乗る
+          // Bcut セグメントの次の頂点から再開する。これで継ぎ目は
+          // 構造として正確に鏡像になる。鏡像点が Bcut の輪郭から
+          // 2.5mm 以上離れていたら（土台の裁断線自体が大きく非対称
+          // なら）作れない扱いにする（推測で進めない）。鏡像点が
+          // mycut の角から左側の実績以上に離れる場合も同様。
+          const uvC61 = uv(Bcut[c61]);
+          const mirrorC61 = fromUv(uvC61[0], -uvC61[1]);
+          let segJ = -1, segD = Infinity;
+          for (let i = 0; i + 1 < Bcut.length; i++) {
+            const A = Bcut[i], Bp = Bcut[i + 1];
+            const vx = Bp[0] - A[0], vy = Bp[1] - A[1];
+            const L2 = vx * vx + vy * vy;
+            const t = L2 < 1e-12 ? 0 : Math.max(0, Math.min(1, ((mirrorC61[0] - A[0]) * vx + (mirrorC61[1] - A[1]) * vy) / L2));
+            const d = Math.hypot(mirrorC61[0] - (A[0] + t * vx), mirrorC61[1] - (A[1] + t * vy));
+            if (d < segD) { segD = d; segJ = i; }
+          }
+          if (segJ < 0 || segD > 2.5) return null;
+          const c121 = segJ + 1;
           if (!(c61 < c121)) return null;
-          const cut = Bcut.slice(0, c61 + 1).concat(mycut.slice(k61 + 1, k121), Bcut.slice(c121));
+          if (pgrDist(mirrorC61, mycut[k121]) > pgrDist(Bcut[c61], mycut[k61]) + 1.0) return null;
+          const cut = Bcut.slice(0, c61 + 1).concat(mycut.slice(k61 + 1, k121), [mirrorC61], Bcut.slice(c121));
           function closed(pts) { const o = pts.map(p => [p[0], p[1]]); o.push([pts[0][0], pts[0][1]]); return o; }
           function realized(cornerUv, Oout, Oin) {
             const rm = [(cornerUv[0] + uApex) / 2, cornerUv[1] / 2];
@@ -6310,8 +6364,8 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
               R4: Math.round((om[0] - uApex) / ll * 10000) / 10000,
             };
           }
-          const rl = realized(uvCL, L.Oout, L.Oin);
-          const rr = realized(uvCR, R.Oout, R.Oin);
+          const rl = realized(uvCLS, L.Oout, L.Oin);
+          const rr = realized(uvCRS, R.Oout, R.Oin);
           // 脚の縫い合わせ:脚の両側の辺（外側の辺と内側の辺）は、脚口に
           // 近い部分同士が縫い合わさって脚の筒を閉じる。根拠は参考型紙の
           // 実測で、脚口の両側にほぼ同長の直線（外側172.1pt／内側172.3pt、
@@ -6368,6 +6422,8 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             leg_girth_up_cm: Number(legGirthUpCm),
             angle_deg_left: rl.angle_deg, angle_deg_right: rr.angle_deg,
             R4_left: rl.R4, R4_right: rr.R4,
+            corner_du_mm: Math.round((uvCL[0] - uvCR[0]) * 100) / 100,
+            corner_dv_mm: Math.round((Math.abs(uvCL[1]) - Math.abs(uvCR[1])) * 100) / 100,
             crossings_sew: pgrCountCrossings(sew),
             crossings_cut: pgrCountCrossings(cut),
           };
@@ -6709,22 +6765,52 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
         // 裁断線のうち袖ぐりの区間を縫い線から10mm外側へ付け直す。
         // 縫い線（＝着た時のサイズ・袖と合わせる弧長と合印）には一切触らない。
         //   piece: 生成済みの身頃（{sew, cut}、生成器の座標のまま）
-        //   iFrom / iTo: 縫い線の袖ぐり鎖の両端の頂点（前身頃 15→59、
+        //   iFrom / iTo: 縫い線の袖ぐり鎖（片側）の両端の頂点（前身頃 15→59、
         //     後ろ身頃 21→45。pgsMeasureArmhole の鎖と同じ定義）
-        // 付け方：裁断線の頂点を縫い線へ射影し、射影区間が袖ぐり区間に属して
-        // 縫い線から3mm以内にある連続区間（土台プロファイルの袖ぐり縫い代は
-        // 大きい帯でも最大約1.9mm）を差し替え対象にする。肩・脇の角では、
-        // 角の頂点へ射影される延長点（袖ぐりの直線の延長線上にあるもの）と、
-        // 角の手前で縫い線側へ潜り込む移行点も取り込む。差し替える先は、
-        // 縫い線の袖ぐり頂点列のマイターオフセット（10mm、pgrOffsetPolygonDists
-        // と同じ式・同じ3倍クランプ）。それ以外の裁断線は元のまま残す。
-        // 区間が特定できない場合は null（推測で進めない）。交差の判定は
-        // 呼び出し側（patBuildSet）が checks.crossings_cut で行う。
+        //   iHem: 裾中心の頂点（前身頃 67、後ろ身頃 91）。対称軸の定義に使う。
+        //
+        // r62 再発防止（2026-12-03 の左右対称監査の指摘：r59〜r61 は片側の
+        // 袖ぐりにしか付いておらず、裁断線の鏡像ずれが全帯10.2〜11.9mm
+        // あった）：片側の区間指定だけに頼らず、もう片側の袖ぐり鎖を輪郭の
+        // 形状から特定して両側へ適用し、適用後に両側とも付いたことを関数内
+        // で検証する。どれか1つでも外れたら null（推測で進めない。呼び出し
+        // 側がエラーにして生成を止める）。
+        //   手順1：もう片側の鎖の特定。(a) 対称軸（首中心 S[0] → 裾中心
+        //     S[iHem]）で iFrom / iTo を鏡映した最近頂点で当たりを付け、
+        //     (b) 裁断線の縫い代プロファイル（縫い線から3mm以内にある
+        //     セグメントの連続区間）のうち当たりと最も重なる区間を鎖2と
+        //     して確定する。端点差±4頂点以内・鎖の長さの差4以内・両方向
+        //     の鏡映確認（2.5mm以内）を全て満たさなければ null。角の頂点
+        //     の取り方は左右で数頂点ずれることがあるため、(a) だけでは
+        //     決めない。
+        //   手順2：付け替えを鎖1・鎖2の両方へ順に適用する。
+        //   手順3：適用後の裁断線で、両鎖のセグメント中点から裁断線まで
+        //     の距離の分布を検証する（全セグメント下限2.5mm・中央値
+        //     8mm以上・7mm以上が85%以上。角のつなぎ目で端の1セグメント
+        //     だけ小さくなる形は許容し、鎖ごと付いていない形は分布全体
+        //     で検出する）。あわせて裁断線全体の鏡像ずれと土台の縫い線
+        //     自体の鏡像ずれを測り、checks の mirror_cut_mm /
+        //     sew_mirror_mm / mirror_limit_mm に残す（patBuildSet が上限
+        //     と比べて不合格判定する）。
+        // 付け方（従来どおり）：裁断線の頂点を縫い線へ射影し、射影区間が
+        // 袖ぐり区間に属して縫い線から4.5mm以内にある連続区間を差し替え
+        // 対象にする（土台プロファイルの袖ぐり縫い代は最大約2.2mm。角の
+        // 移行点は鎖の内側に射影されて3.7mmまで出る個体があり、r62 で
+        // 3.0→4.5mmに広げた）。肩・脇の角では、角の頂点へ射影される延長
+        // 点（袖ぐりの直線の延長線上にあるもの）と、角の手前で縫い線側
+        // へ潜り込む移行点も取り込む。差し替える先は、縫い線の袖ぐり
+        // 頂点列のマイターオフセット（10mm、pgrOffsetPolygonDists と
+        // 同じ式・同じ3倍クランプ）。
+        // それ以外の裁断線は元のまま残す。交差は最終形の checks.
+        // crossings_cut で数え、呼び出し側（patBuildSet）が判定する。
         const PGS_BODY_SA_MM = 10.0;
-        function pgsBodyArmholeSA(piece, iFrom, iTo) {
+        const PGS_BODY_SA_MIN_MM = 7.0;
+        const PGS_BODY_SA_FLOOR_MM = 2.5;
+        const PGS_BODY_MIRROR_MAX_MM = 1.0;
+        function pgsBodyArmholeSA(piece, iFrom, iTo, iHem) {
           const S = pgsCore(piece.sew), C0 = pgsCore(piece.cut);
-          const n = S.length, m = C0.length;
-          if (n < 60 || m < 60 || iFrom < 1 || iTo >= n) return null;
+          const n = S.length, m0 = C0.length;
+          if (n < 60 || m0 < 60 || iFrom < 1 || iTo >= n || !(iHem > 0 && iHem < n)) return null;
           const D = PGS_BODY_SA_MM;
           const sgn = pgsSignedArea(S) > 0 ? 1 : -1;
           function outNormal(a, b) {
@@ -6754,73 +6840,239 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             const vx = b[0] - a[0], vy = b[1] - a[1], L = Math.hypot(vx, vy) || 1;
             return Math.abs((p[0] - a[0]) * vy - (p[1] - a[1]) * vx) / L;
           }
-          const proj = C0.map(function (p) {
-            let best = { d: Infinity, seg: -1, t: 0, q: null };
+          // 対称軸（首中心→裾中心）まわりの鏡映と、輪郭への距離
+          const AXp = S[0], BXp = S[iHem];
+          function reflect(p) {
+            const dx = BXp[0] - AXp[0], dy = BXp[1] - AXp[1], L2 = dx * dx + dy * dy;
+            if (L2 < 1e-12) return null;
+            const t = ((p[0] - AXp[0]) * dx + (p[1] - AXp[1]) * dy) / L2;
+            return [2 * (AXp[0] + t * dx) - p[0], 2 * (AXp[1] + t * dy) - p[1]];
+          }
+          function nearestVertex(p) {
+            let bi = -1, bd = Infinity;
             for (let i = 0; i < n; i++) {
-              const r = ptSeg(p, S[i], S[(i + 1) % n]);
-              if (r.d < best.d) best = { d: r.d, seg: i, t: r.t, q: r.q };
+              const d = Math.hypot(S[i][0] - p[0], S[i][1] - p[1]);
+              if (d < bd) { bd = d; bi = i; }
             }
-            return best;
-          });
-          function inArmSeg(s) { return s >= iFrom && s <= iTo - 1; }
-          const zoneIdx = [];
-          for (let i = 0; i < m; i++) if (inArmSeg(proj[i].seg) && proj[i].d <= 3.0) zoneIdx.push(i);
-          if (!zoneIdx.length) return null;
-          let lo = zoneIdx[0], hi = zoneIdx[zoneIdx.length - 1];
-          if (hi - lo + 1 !== zoneIdx.length) return null;
-          function segLen(i) { return Math.hypot(S[(i + 1) % n][0] - S[i][0], S[(i + 1) % n][1] - S[i][1]); }
-          function extendableStart(idx) {
-            const pr = proj[idx], P = C0[idx], E = S[iFrom];
-            if (Math.hypot(pr.q[0] - E[0], pr.q[1] - E[1]) <= 1.5) {
-              const behind = (P[0] - E[0]) * (S[iFrom + 1][0] - E[0]) + (P[1] - E[1]) * (S[iFrom + 1][1] - E[1]);
-              if (distToLine(P, S[iFrom], S[iFrom + 1]) <= 2.0 && behind < 0) return true;
-            }
-            const adjSeg = (iFrom - 1 + n) % n;
-            if (pr.seg === adjSeg && (1 - pr.t) * segLen(adjSeg) <= 4.5 && pr.d < 4.0) return true;
-            return false;
+            return { i: bi, d: bd };
           }
-          function extendableEnd(idx) {
-            const pr = proj[idx], P = C0[idx], E = S[iTo];
-            if (Math.hypot(pr.q[0] - E[0], pr.q[1] - E[1]) <= 1.5) {
-              const beyond = (P[0] - E[0]) * (E[0] - S[iTo - 1][0]) + (P[1] - E[1]) * (E[1] - S[iTo - 1][1]);
-              if (distToLine(P, S[iTo - 1], S[iTo]) <= 2.0 && beyond > 0) return true;
-            }
-            const adjSeg = iTo % n;
-            if (pr.seg === adjSeg && pr.t * segLen(adjSeg) <= 4.5 && pr.d < 4.0) return true;
-            return false;
-          }
-          let guard = 0;
-          while (guard++ < 8 && extendableStart((lo - 1 + m) % m)) lo = (lo - 1 + m) % m;
-          guard = 0;
-          while (guard++ < 8 && extendableEnd((hi + 1) % m)) hi = (hi + 1) % m;
-          const chain = [];
-          for (let i = iFrom; i <= iTo; i++) chain.push(miterAt(i));
-          const kept = [];
-          let ki = (hi + 1) % m, kGuard = 0;
-          while (ki !== lo && kGuard++ <= m) { kept.push(C0[ki]); ki = (ki + 1) % m; }
-          if (ki !== lo) return null;
-          const newCore = kept.concat(chain);
-          let offMin = Infinity, offMax = 0, offArgMax = -1;
-          chain.forEach(function (p, k) {
+          function distToSegRange(p, a, b) {
             let bd = Infinity;
-            for (let i = 0; i < n; i++) bd = Math.min(bd, ptSeg(p, S[i], S[(i + 1) % n]).d);
-            if (bd < offMin) offMin = bd;
-            if (bd > offMax) { offMax = bd; offArgMax = iFrom + k; }
-          });
+            for (let i = a; i < b; i++) bd = Math.min(bd, ptSeg(p, S[i], S[i + 1]).d);
+            return bd;
+          }
+          function distToClosed(p, P) {
+            let bd = Infinity;
+            for (let i = 0; i < P.length; i++) bd = Math.min(bd, ptSeg(p, P[i], P[(i + 1) % P.length]).d);
+            return bd;
+          }
+          // ---- 手順1：もう片側の袖ぐり鎖を輪郭の形状から特定する ----
+          // (a) 鎖1の両端を鏡映した最近頂点で当たりを付ける。
+          const rF = reflect(S[iFrom]), rT = reflect(S[iTo]);
+          if (!rF || !rT) return null;
+          const nvF = nearestVertex(rF), nvT = nearestVertex(rT);
+          if (nvF.d > 3.0 || nvT.d > 3.0) return null;
+          const jGuessLo = Math.min(nvF.i, nvT.i), jGuessHi = Math.max(nvF.i, nvT.i);
+          if (jGuessLo <= iTo && jGuessHi >= iFrom) return null;
+          // (b) 裁断線の縫い代プロファイルで確定する。袖ぐりは土台の裁断線
+          // が縫い線から3mm以内にある区間なので、鎖1の反対側（裾中心を
+          // 通る側）をたどって、その条件を満たすセグメントの連続区間の
+          // うち (a) の当たりと最も重なるものを鎖2とする。角の頂点の
+          // 取り方は左右で数頂点ずれることがある（実測で最大2頂点）ため、
+          // 端点の最近頂点だけでは決めない。(a) との端点差が4頂点以内・
+          // 鎖の長さの差が4以内・両方向の鏡映確認（2.5mm以内、角のはみ
+          // 出し分として両端の隣のセグメントまで含めて測る）を全て
+          // 満たさなければ null。
+          function segMidDistToCut(i) {
+            const mid = [(S[i][0] + S[(i + 1) % n][0]) / 2, (S[i][1] + S[(i + 1) % n][1]) / 2];
+            return distToClosed(mid, C0);
+          }
+          const runs = [];
+          {
+            let run = null;
+            for (let step = 0; step < n; step++) {
+              const seg = (iTo + step) % n;
+              if (seg === iFrom) break;
+              if (segMidDistToCut(seg) <= 3.0) {
+                if (run && run[run.length - 1] === (seg - 1 + n) % n) run.push(seg);
+                else { if (run) runs.push(run); run = [seg]; }
+              } else if (run) { runs.push(run); run = null; }
+            }
+            if (run) runs.push(run);
+          }
+          let jLo = -1, jHi = -1, bestOverlap = 0;
+          for (const run of runs) {
+            const lo = run[0], hi = run[run.length - 1] + 1;
+            if (lo > hi || hi >= n) continue;
+            const ov = Math.max(0, Math.min(hi, jGuessHi) - Math.max(lo, jGuessLo));
+            if (ov > bestOverlap) { bestOverlap = ov; jLo = lo; jHi = hi; }
+          }
+          if (jLo < 0 || bestOverlap < 1) return null;
+          if (Math.abs(jLo - jGuessLo) > 4 || Math.abs(jHi - jGuessHi) > 4) return null;
+          if (Math.abs((jHi - jLo) - (iTo - iFrom)) > 4) return null;
+          for (let i = iFrom; i <= iTo; i++) {
+            const r = reflect(S[i]);
+            if (!r || distToSegRange(r, jLo - 1, jHi + 1) > 2.5) return null;
+          }
+          for (let j = jLo; j <= jHi; j++) {
+            const r = reflect(S[j]);
+            if (!r || distToSegRange(r, iFrom - 1, iTo + 1) > 2.5) return null;
+          }
+          // ---- 手順2：1鎖分の付け替え（r59 の処理を入力一般化） ----
+          function replaceChain(Cin, a, b) {
+            const m = Cin.length;
+            const proj = Cin.map(function (p) {
+              let best = { d: Infinity, seg: -1, t: 0, q: null };
+              for (let i = 0; i < n; i++) {
+                const r = ptSeg(p, S[i], S[(i + 1) % n]);
+                if (r.d < best.d) best = { d: r.d, seg: i, t: r.t, q: r.q };
+              }
+              return best;
+            });
+            function inArmSeg(s) { return s >= a && s <= b - 1; }
+            const zoneIdx = [];
+            // 閾値4.5mm：土台プロファイルの袖ぐり縫い代は最大約2.2mmだが、
+            // 角の移行点（元の裁断線が首側の縫い代から袖ぐりの縫い代ほぼ0
+            // へ移る点）は鎖の内側に射影されて3.7mmまで出る個体がある
+            // （dog50 後ろ身頃で実測）。3.0mmのままだとその点が残って
+            // 角に窪みができ、左右で窪みの有無が違って鏡像ずれになる。
+            for (let i = 0; i < m; i++) if (inArmSeg(proj[i].seg) && proj[i].d <= 4.5) zoneIdx.push(i);
+            if (!zoneIdx.length) return null;
+            let lo = zoneIdx[0], hi = zoneIdx[zoneIdx.length - 1];
+            if (hi - lo + 1 !== zoneIdx.length) return null;
+            function segLen(i) { return Math.hypot(S[(i + 1) % n][0] - S[i][0], S[(i + 1) % n][1] - S[i][1]); }
+            function extendableStart(idx) {
+              const pr = proj[idx], P = Cin[idx], E = S[a];
+              if (Math.hypot(pr.q[0] - E[0], pr.q[1] - E[1]) <= 1.5) {
+                const behind = (P[0] - E[0]) * (S[a + 1][0] - E[0]) + (P[1] - E[1]) * (S[a + 1][1] - E[1]);
+                if (distToLine(P, S[a], S[a + 1]) <= 2.0 && behind < 0) return true;
+              }
+              const adjSeg = (a - 1 + n) % n;
+              // 角の移行点の取り込み範囲：隣のセグメントに沿って角から
+              // 10mm以内・縫い線から6mm未満。脇の角は隣が長い直線
+              // セグメント（後ろ身頃で約67mm）で、元の裁断線の角の
+              // 移行点が角から6.7mm・縫い線から4.7mmの位置に出る個体が
+              // ある（dog50 後ろ身頃で実測）。4.5mm/4mmのままだとその点
+              // だけ残って角に潜り込み、反対側に無い潜り込みが鏡像ずれ
+              // （4.5mm）になる。
+              if (pr.seg === adjSeg && (1 - pr.t) * segLen(adjSeg) <= 10.0 && pr.d < 6.0) return true;
+              return false;
+            }
+            function extendableEnd(idx) {
+              const pr = proj[idx], P = Cin[idx], E = S[b];
+              if (Math.hypot(pr.q[0] - E[0], pr.q[1] - E[1]) <= 1.5) {
+                const beyond = (P[0] - E[0]) * (E[0] - S[b - 1][0]) + (P[1] - E[1]) * (E[1] - S[b - 1][1]);
+                if (distToLine(P, S[b - 1], S[b]) <= 2.0 && beyond > 0) return true;
+              }
+              const adjSeg = b % n;
+              if (pr.seg === adjSeg && pr.t * segLen(adjSeg) <= 10.0 && pr.d < 6.0) return true;
+              return false;
+            }
+            let guard = 0;
+            while (guard++ < 8 && extendableStart((lo - 1 + m) % m)) lo = (lo - 1 + m) % m;
+            guard = 0;
+            while (guard++ < 8 && extendableEnd((hi + 1) % m)) hi = (hi + 1) % m;
+            const chain = [];
+            for (let i = a; i <= b; i++) chain.push(miterAt(i));
+            const kept = [];
+            let ki = (hi + 1) % m, kGuard = 0;
+            while (ki !== lo && kGuard++ <= m) { kept.push(Cin[ki]); ki = (ki + 1) % m; }
+            if (ki !== lo) return null;
+            const newCore = kept.concat(chain);
+            let offMin = Infinity, offMax = 0, offArgMax = -1;
+            chain.forEach(function (p, k) {
+              let bd = Infinity;
+              for (let i = 0; i < n; i++) bd = Math.min(bd, ptSeg(p, S[i], S[(i + 1) % n]).d);
+              if (bd < offMin) offMin = bd;
+              if (bd > offMax) { offMax = bd; offArgMax = a + k; }
+            });
+            return {
+              core: newCore,
+              checks: {
+                zone: [zoneIdx[0], zoneIdx[zoneIdx.length - 1]],
+                replaced: [lo, hi],
+                replaced_count: (hi - lo + m) % m + 1,
+                chain_pts: chain.length,
+                off_min_mm: Math.round(offMin * 100) / 100,
+                off_max_mm: Math.round(offMax * 100) / 100,
+                off_argmax_vertex: offArgMax
+              }
+            };
+          }
+          const rep1 = replaceChain(C0, iFrom, iTo);
+          if (!rep1) return null;
+          const rep2 = replaceChain(rep1.core, jLo, jHi);
+          if (!rep2) return null;
+          const newCore = rep2.core;
+          // ---- 手順3：両側とも付いたことの検証＋裁断線の鏡像ずれ ----
+          // 鎖の各セグメント中点から最終裁断線までの距離の分布を取る。
+          // 判定は「全セグメントが下限（2.5mm）以上・中央値が8mm以上・
+          // 7mm以上のセグメントが85%以上」の3条件で行う。片側だけ
+          // 付いた場合は鎖の全セグメントが土台の約0〜2mmのままになる
+          // ので3条件とも大きく外れる。一方、首側の角のつなぎ目では
+          // 保持した首の裁断線とマイター鎖を結ぶ直線が角の内側を通り、
+          // 端の1セグメントだけ距離が小さくなることがある（実測3.9mm）
+          // ため、全セグメント一律の閾値では正常な角まで不合格になる。
+          function chainSegStats(a, b) {
+            const ds = [];
+            for (let i = a; i < b; i++) {
+              const mid = [(S[i][0] + S[i + 1][0]) / 2, (S[i][1] + S[i + 1][1]) / 2];
+              ds.push(distToClosed(mid, newCore));
+            }
+            ds.sort((x, y) => x - y);
+            const frac7 = ds.filter(d => d >= PGS_BODY_SA_MIN_MM).length / ds.length;
+            return { min: ds[0], median: ds[Math.floor(ds.length / 2)], frac7: frac7 };
+          }
+          const saSt1 = chainSegStats(iFrom, iTo);
+          const saSt2 = chainSegStats(jLo, jHi);
+          const saMin1 = saSt1.min, saMin2 = saSt2.min;
+          if (saSt1.min < PGS_BODY_SA_FLOOR_MM || saSt2.min < PGS_BODY_SA_FLOOR_MM) return null;
+          if (saSt1.median < 8.0 || saSt2.median < 8.0) return null;
+          if (saSt1.frac7 < 0.85 || saSt2.frac7 < 0.85) return null;
+          let mirrorMax = 0;
+          for (const p of newCore) {
+            const r = reflect(p);
+            if (!r) return null;
+            const d = distToClosed(r, newCore);
+            if (d > mirrorMax) mirrorMax = d;
+          }
+          // 土台の縫い線自体の鏡像ずれ（個体では寸法の組み合わせにより
+          // 1mm程度出ることがある）。鏡像ゲートの上限は、この値に
+          // SA工程の分（2mm）を足したものと絶対上限3mmの小さい方に
+          // する。2mmの内訳：帯では実測最大0.85mm、個体では角の移行部
+          // の標本差で最大約1.6mm（dog50 後ろ身頃）が出るため、+1mm
+          // では正常な個体を落とす。片側だけ付いた場合は約10mmに
+          // なるので、絶対上限3mmでも十分に検出できる。
+          // patBuildSet が mirror_limit_mm と比べて不合格判定する）。
+          let sewMirror = 0;
+          for (const p of S) {
+            const r = reflect(p);
+            if (!r) return null;
+            const d = distToClosed(r, S);
+            if (d > sewMirror) sewMirror = d;
+          }
+          const mirrorLimit = Math.min(3.0, Math.max(PGS_BODY_MIRROR_MAX_MM, sewMirror + 2.0));
           const cut = newCore.concat([[newCore[0][0], newCore[0][1]]]);
           return {
             cut: cut,
             checks: {
               sa_mm: D,
-              zone: [zoneIdx[0], zoneIdx[zoneIdx.length - 1]],
-              replaced: [lo, hi],
-              replaced_count: (hi - lo + m) % m + 1,
-              chain_pts: chain.length,
+              chain_given: [iFrom, iTo],
+              chain_mirror: [jLo, jHi],
+              zone: [rep1.checks.zone, rep2.checks.zone],
+              replaced: [rep1.checks.replaced, rep2.checks.replaced],
+              replaced_count: rep1.checks.replaced_count + rep2.checks.replaced_count,
+              chain_pts: rep1.checks.chain_pts + rep2.checks.chain_pts,
               cut_pts_old: C0.length + 1, cut_pts_new: cut.length,
               crossings_cut: pgsCountCrossingsRobust(newCore),
-              off_min_mm: Math.round(offMin * 100) / 100,
-              off_max_mm: Math.round(offMax * 100) / 100,
-              off_argmax_vertex: offArgMax
+              off_min_mm: Math.min(rep1.checks.off_min_mm, rep2.checks.off_min_mm),
+              off_max_mm: Math.max(rep1.checks.off_max_mm, rep2.checks.off_max_mm),
+              off_argmax_vertex: rep1.checks.off_max_mm >= rep2.checks.off_max_mm ? rep1.checks.off_argmax_vertex : rep2.checks.off_argmax_vertex,
+              sa_seg_min_mm: [Math.round(saMin1 * 100) / 100, Math.round(saMin2 * 100) / 100],
+              sa_seg_median_mm: [Math.round(saSt1.median * 100) / 100, Math.round(saSt2.median * 100) / 100],
+              sew_mirror_mm: Math.round(sewMirror * 100) / 100,
+              mirror_cut_mm: Math.round(mirrorMax * 100) / 100,
+              mirror_limit_mm: Math.round(mirrorLimit * 100) / 100
             }
           };
         }
@@ -7068,10 +7320,18 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             // ほぼ0）とは長袖のセットの中だけで切り替わり、タンク・
             // ロンパースの生成には影響しない。交差はタンク・ロンパースと
             // 同じく不合格として扱う（全帯・全頭共通の物差し）。
-            var saF = pgsBodyArmholeSA(genDog["前身頃"], 15, 59);
-            var saB = pgsBodyArmholeSA(genDog["後ろ身頃"], 21, 45);
+            // r62：pgsBodyArmholeSA は両側の袖ぐりへ付け、両側とも付いた
+            // ことを関数内で検証する（片側だけだった r59〜r61 の再発防止。
+            // 第4引数は裾中心の頂点＝対称軸の定義）。さらに裁断線の鏡像
+            // ずれが上限（mirror_limit_mm＝土台の縫い線自体の鏡像ずれ
+            // ＋2mm と 1mm の大きい方、絶対上限3mm）を超えたら不合格に
+            // する。片側だけ付いた場合は約10mmになるので十分に検出
+            // できる（左右対称監査と同じ物差し）。
+            var saF = pgsBodyArmholeSA(genDog["前身頃"], 15, 59, 67);
+            var saB = pgsBodyArmholeSA(genDog["後ろ身頃"], 21, 45, 91);
             if (!saF || !saB) throw new Error("body armhole SA failed");
             if (saF.checks.crossings_cut > 0 || saB.checks.crossings_cut > 0) throw new Error("body armhole SA crossings");
+            if (saF.checks.mirror_cut_mm > saF.checks.mirror_limit_mm || saB.checks.mirror_cut_mm > saB.checks.mirror_limit_mm) throw new Error("body armhole SA mirror");
             genDog["前身頃"].cut = saF.cut;
             genDog["後ろ身頃"].cut = saB.cut;
             slBodySA = { front: saF.checks, back: saB.checks };
@@ -9714,7 +9974,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-12-01-r61";
+        var BUILD_ID = "prod-2026-12-03-r62";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
