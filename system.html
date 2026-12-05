@@ -1717,7 +1717,7 @@
         <p class="sec-lead">「型紙」画面の読み方です。画面の中には説明文を置かず、分からない時はここを見ます。</p>
         <div class="card">
           <h3>2つの版の違い</h3>
-          <p style="font-size:15px;margin:0">OEM基準版は、OEMの型そのまま（送付状の寸法）で、サイズは37・42・48です。独自版v23は、OEMから引き継ぐのは型の形（作り・曲線・シルエット）だけで、寸法は全部、最新の採寸データ（2026-11-27取得）の帯平均から作り直したもの（胸囲は帯平均を0.5刻み丸め、首・着丈・前丈は平均そのまま）で、サイズは34・37・40・42・45・48の6つです。型紙は固定ではなく、採寸データが増えたら、その時点の平均で作り直します。どちらが合うか、試着の感想で比べるために両方出しています。</p>
+          <p style="font-size:15px;margin:0">OEM基準版は、OEMの型そのまま（送付状の寸法）で、サイズは37・42・48です。独自版v23は、OEMから引き継ぐのは型の形（作り・曲線・シルエット）だけで、寸法は全部、最新の採寸データの帯平均から作り直したもの（平均は、各項目で帯の中央値から±5cm以上離れた値を計算に入れずに取ります。胸囲はその平均を0.5刻み丸め、首・着丈は平均そのまま。前丈は平均そのままではなく、その平均と最小値の真ん中を0.5刻み丸めた値を設計値にします）で、サイズは34・37・40・42・45・48の6つです。型紙は固定ではなく、採寸データが増えたら、その時点の平均で作り直します。どちらが合うか、試着の感想で比べるために両方出しています。</p>
         </div>
         <div class="card">
           <h3>IDで作る型紙</h3>
@@ -2981,12 +2981,27 @@ setPINFORMEKarte=function(d){
           sel.disabled = false;
         }
         function matrixStat(list, key) {
-          var vs = list.map(function (d) { return d[key]; })
-                       .filter(function (v) { return v !== null && v !== undefined; });
-          if (!vs.length) return null;
-          var sum = 0, mn = vs[0], mx = vs[0];
-          vs.forEach(function (v) { sum += v; if (v < mn) mn = v; if (v > mx) mx = v; });
-          return { avg: sum / vs.length, min: mn, max: mx };
+          // 平均の取り方（2026-12-05 仮規定）: 帯の中央値から±5cm以上
+          // 離れた値は平均に入れない（データ自体は消さない）。外れた値は
+          // excluded（IDと値）に残し、集計表で見えるようにする。
+          // 最小〜最大は、除外前の全値の範囲のまま出す。
+          var es = list.map(function (d) { return { id: d.id, v: d[key] }; })
+                       .filter(function (e) { return e.v !== null && e.v !== undefined && isFinite(e.v); });
+          if (!es.length) return null;
+          var vs = es.map(function (e) { return e.v; });
+          var sorted = vs.slice().sort(function (a, b) { return a - b; });
+          var mid = sorted.length >> 1;
+          var median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+          var mn = vs[0], mx = vs[0];
+          vs.forEach(function (v) { if (v < mn) mn = v; if (v > mx) mx = v; });
+          var kept = [], excluded = [];
+          es.forEach(function (e) {
+            if (Math.abs(e.v - median) > 5) excluded.push(e); else kept.push(e);
+          });
+          if (!kept.length) { kept = es.slice(); excluded = []; }
+          var sum = 0;
+          kept.forEach(function (e) { sum += e.v; });
+          return { avg: sum / kept.length, min: mn, max: mx, n: kept.length, total: es.length, excluded: excluded };
         }
         function matrixRows(breed) {
           var bands = bandsByBreed[breed] || [];
@@ -3002,7 +3017,7 @@ setPINFORMEKarte=function(d){
           var empty = document.getElementById("matrix-empty");
           var btn = document.getElementById("matrix-pdf-btn");
           if (!tbl || !breed) return;
-          lead.textContent = breed + dogsOf(breed).length + "頭の集計です（タンクトップ用・5項目）。";
+          lead.textContent = breed + dogsOf(breed).length + "頭の集計です（タンクトップ用・5項目）。平均は、帯の中央値から±5cm以上離れた値を計算に入れていません（データ自体は残ります）。外れた値がある項目には、IDと値を付けています。";
           var rows = matrixRows(breed);
           if (!rows.length) {
             tbl.innerHTML = "";
@@ -3021,7 +3036,12 @@ setPINFORMEKarte=function(d){
             html += "<tr><td class=\"band\"><b>SIZE" + r.band.name + "</b>（" + r.band.lo + "〜" + r.band.hi + "cm）<br>" + r.members.length + "頭</td>";
             MATRIX_ITEMS.forEach(function (it) {
               var st = matrixStat(r.members, it.key);
-              html += st ? "<td><span class=\"avg\">" + fmt(st.avg) + "</span><span class=\"rng\">" + fmt(st.min) + "〜" + fmt(st.max) + "</span></td>" : "<td>—</td>";
+              if (!st) { html += "<td>—</td>"; return; }
+              html += "<td><span class=\"avg\">" + fmt(st.avg) + "</span><span class=\"rng\">" + fmt(st.min) + "〜" + fmt(st.max) + "</span>";
+              if (st.excluded.length) {
+                html += "<span class=\"rng\">平均から除外（中央値±5cm外）: " + st.excluded.map(function (e) { return "ID" + e.id + "＝" + fmt(e.v); }).join("、") + "</span>";
+              }
+              html += "</td>";
             });
             html += "</tr>";
           });
@@ -3039,7 +3059,12 @@ setPINFORMEKarte=function(d){
             body += "<tr><td>SIZE" + r.band.name + "（" + r.band.lo + "〜" + r.band.hi + "cm）・" + r.members.length + "頭</td>";
             MATRIX_ITEMS.forEach(function (it) {
               var st = matrixStat(r.members, it.key);
-              body += st ? "<td>" + fmt(st.avg) + "（" + fmt(st.min) + "〜" + fmt(st.max) + "）</td>" : "<td>—</td>";
+              if (!st) { body += "<td>—</td>"; return; }
+              body += "<td>" + fmt(st.avg) + "（" + fmt(st.min) + "〜" + fmt(st.max) + "）";
+              if (st.excluded.length) {
+                body += "<br>平均から除外（中央値±5cm外）: " + st.excluded.map(function (e) { return "ID" + e.id + "＝" + fmt(e.v); }).join("、");
+              }
+              body += "</td>";
             });
             body += "</tr>";
           });
@@ -3063,7 +3088,7 @@ setPINFORMEKarte=function(d){
             "<h1>PINFORME 採寸集計資料（タンクトップ用・5項目）</h1>" +
             '<p class="meta">' + breed + "／" + dogsOf(breed).length + "頭分／作成日 " + dateStr + "</p>" +
             "<table><thead><tr><th>サイズ帯</th>" + head + "</tr></thead><tbody>" + body + "</tbody></table>" +
-            '<p class="note">数値は各サイズ帯の平均（かっこ内は最小〜最大）です。単位：cm。各頭の最新の採寸記録を使っています。2ページ目以降に、サイズ帯ごとの内訳（1頭ごとの数値）を付けています。</p>' + detail +
+            '<p class="note">数値は各サイズ帯の平均（かっこ内は最小〜最大）です。単位：cm。各頭の最新の採寸記録を使っています。平均は、帯の中央値から±5cm以上離れた値を計算に入れていません（データ自体は残し、内訳にはそのまま載せています）。外れた値がある項目には「平均から除外」としてIDと値を付けています。2ページ目以降に、サイズ帯ごとの内訳（1頭ごとの数値）を付けています。</p>' + detail +
             "<script>window.onload=function(){setTimeout(function(){window.print();},300);};</" + "script>" +
             "</body></html>";
         }
@@ -8627,25 +8652,53 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
         // 帯の構成は集計側（applyDataCore が作る bandsByBreed）をそのまま
         // 使う。帯計算をここで二重に持たない。帯が立つのは、採寸データの
         // ある子が BAND_MIN_DOGS 頭以上いる犬種だけ（集計側と同じ条件）。
-        // 帯平均の取り方は生成器（generate_v23.auto_targets）と同じ:
-        // 胴は帯平均を0.5cm丸め、首・着丈・前身頃はその項目のデータが
-        // ある子の平均そのまま（2桁丸め）。
+        // 帯平均の取り方（2026-12-05 仮規定）:
+        // 各項目の平均は、その項目のデータがある子のうち、帯の中央値から
+        // ±5cm以上離れた値を計算に入れない（データ自体は消さない。
+        // 外れた値は statsDetail.excluded に残し、画面で見えるようにする）。
+        // 胴は除外後の平均を0.5cm丸め、首・着丈は除外後の平均そのまま
+        // （2桁丸め）。前身頃の設計寸法は平均そのままではなく、除外後の
+        // 「最小値と平均値の真ん中」を0.5cm刻みに丸めた値を使う
+        // （targets.front。除外後の平均は targets.frontMean、従来の
+        // 除外なし平均は targets.frontPlain として併記用に残す）。
         function patBreedBandInfo(breed) {
           var bands = bandsByBreed[breed] || [];
           var list = dogsOf(breed);
           var out = { breed: breed, dogCount: list.length, bands: [] };
           bands.forEach(function (b) {
             var mem = list.filter(function (d) { return bandFor(d.chest, bands) === b; });
-            function meanOf(key) {
-              var s = 0, n = 0;
+            function bandStatOf(key) {
+              var vals = [];
               mem.forEach(function (d) {
                 var v = d[key];
-                if (v !== null && v !== undefined && isFinite(v)) { s += Number(v); n++; }
+                if (v !== null && v !== undefined && isFinite(v)) vals.push({ id: d.id, v: Number(v) });
               });
-              return n ? s / n : null;
+              if (!vals.length) return null;
+              var sorted = vals.map(function (e) { return e.v; }).sort(function (a, c) { return a - c; });
+              var mid = sorted.length >> 1;
+              var median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+              var kept = [], excluded = [], plainSum = 0;
+              vals.forEach(function (e) {
+                plainSum += e.v;
+                if (Math.abs(e.v - median) > 5) excluded.push(e); else kept.push(e);
+              });
+              if (!kept.length) kept = vals.slice();
+              var s = 0, mn = kept[0].v;
+              kept.forEach(function (e) { s += e.v; if (e.v < mn) mn = e.v; });
+              return {
+                mean: s / kept.length, plainMean: plainSum / vals.length,
+                min: mn, median: median, n: kept.length, total: vals.length,
+                excluded: excluded
+              };
             }
-            var chestM = meanOf("chest"), neckM = meanOf("neck"),
-                backM = meanOf("back"), frontM = meanOf("front");
+            function meanOf(key) {
+              var st = bandStatOf(key);
+              return st ? st.mean : null;
+            }
+            var chestSt = bandStatOf("chest"), neckSt = bandStatOf("neck"),
+                backSt = bandStatOf("back"), frontSt = bandStatOf("front");
+            var chestM = chestSt ? chestSt.mean : null, neckM = neckSt ? neckSt.mean : null,
+                backM = backSt ? backSt.mean : null, frontM = frontSt ? frontSt.mean : null;
             // ロンパース用: 後脚の太さ（⑦-1）の帯平均。平均の取り方は
             // 他の項目と同じ（その項目のデータがある子全員で平均）。
             var legGirthM = meanOf("hind_leg_girth_up"), legGirthN = 0;
@@ -8682,10 +8735,27 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
                 chest: Math.floor(chestM * 2 + 0.5) / 2,
                 neck: neckM === null ? null : Math.round(neckM * 100) / 100,
                 back: backM === null ? null : Math.round(backM * 100) / 100,
-                front: frontM === null ? null : Math.round(frontM * 100) / 100,
+                // 前身頃の設計寸法（2026-12-05 仮規定）: 除外後の最小値と
+                // 平均値の真ん中を0.5cm刻みに丸めた値。
+                front: frontSt === null ? null : Math.floor(((frontSt.min + frontSt.mean) / 2) * 2 + 0.5) / 2,
+                frontMean: frontSt === null ? null : Math.round(frontSt.mean * 100) / 100,
+                frontPlain: frontSt === null ? null : Math.round(frontSt.plainMean * 100) / 100,
+                frontMin: frontSt === null ? null : frontSt.min,
                 space: null
               };
             }
+            function statBrief(st) {
+              if (!st) return null;
+              return {
+                mean: Math.round(st.mean * 100) / 100, n: st.n, total: st.total,
+                min: st.min, median: Math.round(st.median * 100) / 100,
+                excluded: st.excluded.map(function (e) { return { id: e.id, v: e.v }; })
+              };
+            }
+            var statsDetail = {
+              chest: statBrief(chestSt), neck: statBrief(neckSt),
+              back: statBrief(backSt), front: statBrief(frontSt)
+            };
             var missing = [];
             if (!targets || targets.neck === null) missing.push("首まわり");
             if (!targets || targets.back === null) missing.push("着丈");
@@ -8703,7 +8773,8 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
               baseLabel: pgvBaseSizeForRange(b.lo, b.hi), embedded: embedded,
               legGirthUp: legGirthM === null ? null : Math.round(legGirthM * 100) / 100,
               legGirthN: legGirthN,
-              frontLeg: frontLegBand
+              frontLeg: frontLegBand,
+              statsDetail: statsDetail
             });
           });
           return out;
@@ -8981,7 +9052,10 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
               var bt = inp.band.targets;
               var dn = new Date();
               var dstr = dn.getFullYear() + "-" + ("0" + (dn.getMonth() + 1)).slice(-2) + "-" + ("0" + dn.getDate()).slice(-2);
-              patGenMeta.textContent = "独自版v23のもとデータ: " + dstr + "取得の採寸データ ・ " + inp.breed + " SIZE" + inp.band.name + "の帯は " + inp.band.n + "頭 ・ 目標寸法はその帯平均（胴 " + fmt(bt.chest) + " / 首 " + fmt(bt.neck) + " / 着丈 " + fmt(bt.back) + " / 前丈 " + fmt(bt.front) + "cm）";
+              patGenMeta.textContent = "独自版v23のもとデータ: " + dstr + "取得の採寸データ ・ " + inp.breed + " SIZE" + inp.band.name + "の帯は " + inp.band.n + "頭 ・ 目標寸法はその帯平均（胴 " + fmt(bt.chest) + " / 首 " + fmt(bt.neck) + " / 着丈 " + fmt(bt.back) + "cm）" +
+                (bt.front !== null && bt.front !== undefined && bt.frontMean !== null && bt.frontMean !== undefined
+                  ? " ・ 前丈の設計値は " + fmt(bt.front) + "cm（帯平均 " + fmt(bt.frontMean) + "cm と最小 " + fmt(bt.frontMin) + "cm の真ん中を0.5cm刻みに丸めたもの。平均は中央値から±5cm以上離れた値を除いて計算）"
+                  : "");
             } else if (inp.bandMode) {
               patGenMeta.textContent = "";
             } else {
@@ -10045,7 +10119,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-12-04-r63";
+        var BUILD_ID = "prod-2026-12-05-r64";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
