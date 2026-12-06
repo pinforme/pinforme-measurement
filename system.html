@@ -1679,6 +1679,9 @@
               <div id="pat-woven-opts">
                 <label for="pat-woven-stretch">生地の伸縮率（%）</label>
                 <input type="number" id="pat-woven-stretch" value="27.4" min="0" max="60" step="0.5" inputmode="decimal">
+                <label for="pat-rib-stretch">リブ生地の伸縮率（%）</label>
+                <input type="number" id="pat-rib-stretch" value="30" min="0" max="200" step="0.5" inputmode="decimal">
+                <p class="hint">リブ生地（首・袖口に使うスパンフライス等）の伸びです。30%は仮置きで、実際に使うリブ生地を実測したら差し替えてください。首ぐりは、リブが最小側＝首の寸法から首ぐりまで伸びて賄う前提で計算しています。リブに必要な伸びがこの伸縮率を超えると、型紙の情報行に警告が出ます。</p>
                 <div class="pat-stretch-calc">
                   <label>伸縮率を測って出す</label>
                   <div>
@@ -3345,6 +3348,7 @@ setPINFORMEKarte=function(d){
         var currentFile = "pattern.svg";
         var patOutBasis = "auto"; // auto | inhouse | oem (download/print target)
         var patWovenStretchPct = 27.4; // 生地の伸縮率（%）: 基準ニット27.4%（サンプル実測の平均）
+        var patRibStretchPct = 30; // リブ生地の伸縮率（%）: 仮置き30%（実際に使うリブ生地を実測したら差し替える。r65）
         var patSets = null;
         var patFileBase = "pattern";
 
@@ -3438,6 +3442,14 @@ setPINFORMEKarte=function(d){
             enlargeCm: Math.round((sizeCm - arcCm) * 10) / 10,
             ribStretchPct: Math.round((sizeCm / neckSpec - 1) * 1000) / 10
           };
+        }
+        // リブに必要な伸び（%）が、入力されたリブ生地の伸縮率を超えたら警告文を返す（r65）。
+        // 首ぐりは「リブが最小側＝首の寸法から首ぐりまで伸びて賄う」前提で計算して
+        // いるため、その前提が崩れる場合は型紙の情報行に明示する。チェックのみで、
+        // 形状・寸法の計算は変えない。
+        function patRibStretchWarn(needPct) {
+          if (needPct > patRibStretchPct) return "⚠ リブに必要な伸び" + fmt(needPct) + "%が、リブ生地の伸縮率" + fmt(patRibStretchPct) + "%を超えています";
+          return null;
         }
         function patNeckBandMm(gapCm) {
           var pts = [[3.8, 2.0], [8.2, 2.5], [14.6, 3.0]];
@@ -7394,6 +7406,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             var finW = (bandMm - 20) / 20;
             var neckFin = Math.round(neckSpec * 10) / 10;
             var neckCut = Math.round((neckSpec + 2.0) * 10) / 10;
+            var ribNeedPct = Math.round((neckArc / neckSpec - 1) * 1000) / 10;
             var armArc = patArmholeCm(byName["前身頃"].sew, byName["後ろ身頃"].sew);
             var armFin = Math.round(armArc * 0.95 * 10) / 10;
             var armCut = Math.round((armArc * 0.95 + 2.0) * 10) / 10;
@@ -7401,7 +7414,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
               "帯幅" + fmt(bandMm / 10) + "cm×長さ" + fmt(neckCut) + "cm ×1本・仕上がり幅" + fmt(finW) + "cm・仕上がり一周" + fmt(neckFin) + "cm");
             byName["袖口バインディング"] = patRibPart("袖口バインディング", armCut, 40, [10, 20, 30],
               "帯幅4.0cm×長さ" + fmt(armCut) + "cm ×2本・仕上がり幅1cm・仕上がり一周" + fmt(armFin) + "cm");
-            ribInfo = { neckFin: neckFin, bandMm: bandMm, finW: finW, armFin: armFin, armArc: armArc, neckArc: neckArc };
+            ribInfo = { neckFin: neckFin, bandMm: bandMm, finW: finW, armFin: armFin, armArc: armArc, neckArc: neckArc, ribNeedPct: ribNeedPct };
           }
           var rpInfo = null;
           if (rpBack) {
@@ -7535,6 +7548,10 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             ribInfo ? "首リブの仕上がり一周 " + fmt(ribInfo.neckFin) + "cm（首の寸法）・帯幅" + fmt(ribInfo.bandMm / 10) + "cm（仕上がり幅" + fmt(ribInfo.finW) + "cm）" : "首まわりは型の形を変えず、リブの裁断で合わせます"
           ];
           if (ribInfo) info.push("リブはパーツごとの型紙（実線＝裁断線／点線＝つなぎ目の縫い線・つなぎ代1cm×2含む／青線＝折り線）／袖口リブの仕上がり一周 " + fmt(ribInfo.armFin) + "cm（袖ぐり " + fmt(ribInfo.armArc) + "cm の95%）／首ぐり縫い線 " + fmt(ribInfo.neckArc) + "cm（着せる時はここまで広がります。頭まわりがこれ以下なら通ります）");
+          if (ribInfo) {
+            var ribWarnB = patRibStretchWarn(ribInfo.ribNeedPct);
+            if (ribWarnB) { info.push(ribWarnB); headH += 24; }
+          }
           if (slInfo) {
             info.push("長袖: 袖山の弧長 前 " + fmt(slInfo.cap.arc_front_mm / 10) + "cm・後 " + fmt(slInfo.cap.arc_back_mm / 10) + "cm（身頃の袖ぐりの輪と等長＝倍率なし。ユーザー決定 2026-11-29）・袖山の高さ " + fmt(slInfo.cap.height_mm / 10) + "cm・袖口 " + fmt(slInfo.circ_at_cuff_cm) + "cm（前脚の下の太さ " + fmt(slOpts.leg.gl) + "cm＋ゆとり2.0cm）・袖丈（側辺） " + fmt(slInfo.side_total_arc_cm) + "cm（前脚の長さの合計 " + fmt(slInfo.sleeve_len_target_cm) + "cm そのまま＝等長）");
             info.push("袖山のくぼみの深さ4.0mmは仮置きです。身頃側の袖ぐりには縫い代10mmを付けています（長袖用・ユーザー決定 2026-11-29。タンク用はバインディング前提で袖ぐりの縫い代はほぼ0）");
@@ -8530,6 +8547,8 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             "首ぐり縫い線 " + fmt(neckCalc.sizeCm) + "cm（伸縮率" + pct + "%で算出：この生地で必要な首ぐり" + fmt(neckCalc.reqCm) + "cm" + (neckCalc.enlargeCm > 0 ? "・元の型の首ぐり" + fmt(WV.neckArc) + "cmを" + fmt(neckCalc.enlargeCm) + "cm広げて合わせました" : "・元の型の首ぐり" + fmt(WV.neckArc) + "cmのまま") + "）／首リブの仕上がり一周 " + fmt(neckFin) + "cm（首の寸法）・帯幅" + fmt(neckBandMm / 10) + "cm（仕上がり幅" + fmt(neckFinW) + "cm）・リブに必要な伸び " + fmt(neckCalc.ribStretchPct) + "%",
             "リブはパーツごとの型紙（実線＝裁断線／点線＝つなぎ目の縫い線・つなぎ代1cm×2含む／青線＝折り線）／袖口リブの仕上がり一周 " + fmt(armFin) + "cm（袖ぐり " + fmt(WV.armArc) + "cm の95%）"
           ];
+          var ribWarnW = patRibStretchWarn(neckCalc.ribStretchPct);
+          if (ribWarnW) { info.push(ribWarnW); headH += 24; }
           var parts = [], body = "", y = margin;
           order.forEach(function (row, ri) {
             var x = margin;
@@ -9308,6 +9327,14 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
           patWovenStretchEl.addEventListener("input", function () {
             var v = parseFloat(patWovenStretchEl.value);
             patWovenStretchPct = isNaN(v) ? 0 : v;
+            renderPattern();
+          });
+        }
+        var patRibStretchEl = document.getElementById("pat-rib-stretch");
+        if (patRibStretchEl) {
+          patRibStretchEl.addEventListener("input", function () {
+            var v = parseFloat(patRibStretchEl.value);
+            patRibStretchPct = isNaN(v) ? 0 : v;
             renderPattern();
           });
         }
@@ -10119,7 +10146,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-12-05-r64";
+        var BUILD_ID = "prod-2026-12-06-r65";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
