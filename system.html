@@ -1680,8 +1680,8 @@
                 <label for="pat-woven-stretch">生地の伸縮率（%）</label>
                 <input type="number" id="pat-woven-stretch" value="27.4" min="0" max="60" step="0.5" inputmode="decimal">
                 <label for="pat-rib-stretch">リブ生地の伸縮率（%）</label>
-                <input type="number" id="pat-rib-stretch" value="30" min="0" max="200" step="0.5" inputmode="decimal">
-                <p class="hint">リブ生地（首・袖口に使うスパンフライス等）の伸びです。30%は仮置きで、実際に使うリブ生地を実測したら差し替えてください。首ぐりは、リブが最小側＝首の寸法から首ぐりまで伸びて賄う前提で計算しています。リブに必要な伸びがこの伸縮率を超えると、型紙の情報行に警告が出ます。</p>
+                <input type="number" id="pat-rib-stretch" value="25" min="0" max="200" step="0.5" inputmode="decimal">
+                <p class="hint">リブ生地（首・袖口に使うスパンフライス等）の伸びです。25%は今使っているリブ生地（APUHOUSE 30/スパンフライス）の実測値です。別のリブ生地を使う時は、実測して差し替えてください。首ぐりは、リブが最小側＝首の寸法から首ぐりまで伸びて賄う前提で計算しています。リブに必要な伸びがこの伸縮率を超えると、型紙の情報行に警告が出ます。</p>
                 <div class="pat-stretch-calc">
                   <label>伸縮率を測って出す</label>
                   <div>
@@ -3348,7 +3348,7 @@ setPINFORMEKarte=function(d){
         var currentFile = "pattern.svg";
         var patOutBasis = "auto"; // auto | inhouse | oem (download/print target)
         var patWovenStretchPct = 27.4; // 生地の伸縮率（%）: 基準ニット27.4%（サンプル実測の平均）
-        var patRibStretchPct = 30; // リブ生地の伸縮率（%）: 仮置き30%（実際に使うリブ生地を実測したら差し替える。r65）
+        var patRibStretchPct = 25; // リブ生地の伸縮率（%）: 25%は今使っているリブ生地（APUHOUSE 30/スパンフライス）の実測値（r66）
         var patSets = null;
         var patFileBase = "pattern";
 
@@ -10146,7 +10146,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-12-06-r65";
+        var BUILD_ID = "prod-2026-12-10-r66";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
