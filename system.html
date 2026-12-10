@@ -1681,7 +1681,7 @@
                 <input type="number" id="pat-woven-stretch" value="27.4" min="0" max="60" step="0.5" inputmode="decimal">
                 <label for="pat-rib-stretch">リブ生地の伸縮率（%）</label>
                 <input type="number" id="pat-rib-stretch" value="25" min="0" max="200" step="0.5" inputmode="decimal">
-                <p class="hint">リブ生地（首・袖口に使うスパンフライス等）の伸びです。25%は今使っているリブ生地（APUHOUSE 30/スパンフライス）の実測値です。別のリブ生地を使う時は、実測して差し替えてください。首ぐりは、リブが最小側＝首の寸法から首ぐりまで伸びて賄う前提で計算しています。リブに必要な伸びがこの伸縮率を超えると、型紙の情報行に警告が出ます。</p>
+                <p class="hint">リブ生地の伸縮率です。25%は今使っているリブ生地（APUHOUSE 30/スパンフライス）の実測値です。別のリブ生地を使う時は、実測して差し替えてください。頭を通す時にリブは首の約1.18倍まで伸びる必要があるため、18%を下回ると警告します。</p>
                 <div class="pat-stretch-calc">
                   <label>伸縮率を測って出す</label>
                   <div>
@@ -1692,7 +1692,7 @@
                   </div>
                   <p class="hint">生地の横方向（胴まわり方向）に印をつけて、着せる時にかかるくらいまで伸ばして測ります。3回測って平均した値を入れてください。</p>
                 </div>
-                <p class="hint">型紙はこの1つの自動計算で作ります。生地の伸縮率を入れると、独自版v23をもとに胸囲を自動計算し、首と袖口のリブのパーツも一緒に作ります。基準ニットは27.4%（サンプルの実測の平均：SIZE37は26%・42は29%・48は27%）で、27.4%を入れると土台の型紙そのものになります。伸縮率は生地ごとに実測して入れます（総柄の生地は実測5.5%）。首ぐりのサイズと首リブも伸縮率から算出します（頭が通る大きさ＝首×1.18を、生地の伸びで賄える分だけ首ぐりを小さくでき、残りはリブが最小側＝首の寸法まで賄います）。伸縮率の計算はサイズ帯の型紙で使います（IDの型紙は、その子の実測に合わせて作り、リブもその寸法から計算します）。</p>
+                <p class="hint">型紙はこの1つの自動計算で作ります。生地の伸縮率を入れると、独自版v23をもとに胸囲を自動計算し、首と袖口のリブのパーツも一緒に作ります。基準ニットは27.4%（サンプルの実測の平均：SIZE37は26%・42は29%・48は27%）で、27.4%を入れると土台の型紙そのものになります。伸縮率は生地ごとに実測して入れます（総柄の生地は実測5.5%）。生地が変わっても着た時の寸法が同じになるよう、型紙を換算します。首ぐりは、伸ばした時の大きさがどの生地でも同じになるよう、生地の伸縮率で裁断サイズを変えます（基準は基準生地の首ぐりを伸縮率27.4%で伸ばした大きさ）。首のリブは首の寸法までを賄い、幅は賄う量（首ぐり÷首−1）で決まります（20%以下で仕上がり1.0cm、42%以上で2.0cm、その間は比例）。伸縮率の計算はサイズ帯の型紙で使います（IDの型紙は、その子の実測に合わせて作り、リブもその寸法から計算します）。</p>
               </div>
               <p class="hint">プレビューには自動計算の型紙とOEM基準版が出ます。下のボタン（SVGダウンロード／A4印刷用ページ）で出すのは、ここで選んだ方です。</p>
             </div>
@@ -3420,49 +3420,53 @@ setPINFORMEKarte=function(d){
           var fy = tgt.back / baseT.back;
           return { sew: patTf(piece.sew, wx, fy), cut: patTf(piece.cut, wx, fy) };
         }
-        // 首リブの帯幅は、首ぐり縫い線と首の寸法の差から算出する。
-        // 差が大きいほど仕上がり幅を広げて吸収しやすくする（差3.8cm→仕上がり2.0cm、
-        // 8.2cm→2.5cm、14.6cm→3.0cm を直線でつなぎ、範囲外は端の値。0.1cm単位に丸める）。
-        // 帯幅(mm) = 仕上がり幅(cm)×20 + 20（四つ折りの折り込み分）。
-        // 首ぐりのサイズは、生地の伸縮率から算出する。
-        // 頭が通る大きさは首の寸法×1.18（実測で頭÷首の最大が1.175のため。
-        // 「2割弱」）。生地が伸びる分は生地が賄うので、首ぐりに必要な
-        // 大きさは 頭が通る大きさ÷(1+伸縮率)。型の首ぐりがそれ以上なら
-        // 型のまま、それ未満なら不足分を広げた大きさが首ぐりのサイズ。
-        // リブは最小側（首の寸法）からその首ぐりまでを賄う。
+        // 首ぐりのサイズは、「伸ばした時の首ぐり」がどの生地でも同じになる
+        // よう、生地の伸縮率で決める（r68、2026-12-10にユーザーの本来の前提へ
+        // 作り直し）。基準（伸ばした時の大きさ）＝土台（基準ニット）の首ぐり
+        // 弧長×(1+27.4%)。裁断サイズ＝基準÷(1+その生地の伸縮率)。基準ニット
+        // （27.4%）では裁断サイズ＝土台の弧長そのものになり、型は変わらない。
+        // 安全側として、頭が通る大きさ（首×1.18。実測で頭÷首の最大が1.175の
+        // ため「2割弱」）をその生地の伸びで割った下限も残し、大きい方を取る
+        // （通常は新しい式の方が常に上回る）。
+        // リブは下限側（首の寸法まで）を賄う。
         var PAT_HEAD_RATIO = 1.18;
+        var PAT_NECK_BASE_STRETCH = 27.4; // 基準生地（基準ニット）の伸縮率（%）
         function patNeckCalc(neckSpec, arcCm, pct) {
           var headCm = neckSpec * PAT_HEAD_RATIO;
           var reqCm = headCm / (1 + pct / 100);
-          var sizeCm = Math.max(arcCm, reqCm);
+          var stretchedCm = arcCm * (1 + PAT_NECK_BASE_STRETCH / 100);
+          var sizeCm = Math.max(stretchedCm / (1 + pct / 100), reqCm);
           return {
             headCm: Math.round(headCm * 100) / 100,
             reqCm: Math.round(reqCm * 100) / 100,
+            stretchedCm: Math.round(stretchedCm * 100) / 100,
             sizeCm: Math.round(sizeCm * 100) / 100,
             enlargeCm: Math.round((sizeCm - arcCm) * 10) / 10,
             ribStretchPct: Math.round((sizeCm / neckSpec - 1) * 1000) / 10
           };
         }
-        // リブに必要な伸び（%）が、入力されたリブ生地の伸縮率を超えたら警告文を返す（r65）。
-        // 首ぐりは「リブが最小側＝首の寸法から首ぐりまで伸びて賄う」前提で計算して
-        // いるため、その前提が崩れる場合は型紙の情報行に明示する。チェックのみで、
-        // 形状・寸法の計算は変えない。
-        function patRibStretchWarn(needPct) {
-          if (needPct > patRibStretchPct) return "⚠ リブに必要な伸び" + fmt(needPct) + "%が、リブ生地の伸縮率" + fmt(patRibStretchPct) + "%を超えています";
+        // リブ生地の伸縮率チェック（r68で見直し）。新しい前提では「賄う量」
+        // （首ぐり÷首−1）はリブの伸びそのものではない。リブが実際に伸びるのは
+        // 頭を通す時で、必要な伸びは首×1.18＝18%。入力されたリブ生地の伸縮率が
+        // 18%を下回ると頭が通らなくなるおそれがあるため、警告文を返す。
+        // チェックのみで、形状・寸法の計算は変えない。
+        function patRibStretchWarn() {
+          if (patRibStretchPct < 18) return "⚠ リブ生地の伸縮率（" + fmt(patRibStretchPct) + "%）が、頭通しに必要な18%を下回っています。このリブでは頭が通らなくなるおそれがあります。";
           return null;
         }
-        // 首リブの仕上がり幅は、身頃生地の伸縮率で決める（r67、2026-12-10決定）。
-        // 基準ニット27.4%では身頃側も伸びるため、仕上がり1.0cmで足りる。総柄織物
-        // （実測5.5%）では身頃が伸びず、首まわりで伸びるのはリブだけになるため
-        // 2.0cmにする（2026-11-26の決定）。その間は直線補間し、外側は端の値で止める。
-        // 帯幅(mm) = 仕上がり幅(cm)×20 + 20（四つ折りの折り込み分）。
-        function patNeckBandMm(pct) {
+        // 首リブの仕上がり幅は「賄う量」で決める（r68、B案。2026-12-10決定）。
+        // 賄う量 ratio ＝ 首ぐり÷首寸法 − 1。ratio が小さい（ニット：首ぐりが
+        // 首に近い）ほどリブの負担は小さく、大きい（伸びない生地：首ぐりを
+        // 大きく切る分、首の寸法まで賄う量が増える）ほど幅を広げる。
+        // ratio 20%以下→仕上がり1.0cm（OEM実物の幅）、42%以上→2.0cm
+        // （2026-11-26の織物の決定）、その間は直線補間。範囲外は端の値で止める。
+        // 帯幅(mm) = 仕上がり幅(cm)×20 + 20（四つ折りの折り込み分）。mm単位に丸める。
+        function patNeckBandMm(ratio) {
           var fin;
-          if (pct >= 27.4) fin = 1.0;
-          else if (pct <= 5.5) fin = 2.0;
-          else fin = 2.0 + (1.0 - 2.0) * (pct - 5.5) / (27.4 - 5.5);
-          fin = Math.round(fin * 10) / 10;
-          return fin * 20 + 20;
+          if (ratio <= 0.20) fin = 1.0;
+          else if (ratio >= 0.42) fin = 2.0;
+          else fin = 1.0 + (ratio - 0.20) / (0.42 - 0.20);
+          return Math.round(fin * 20 + 20);
         }
         function patChainLen(pts, i, j) {
           var n = pts.length, tot = 0, prev = pts[i], k = i;
@@ -7405,11 +7409,11 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
           if (basisKey === "inhouse" && byName["前身頃"] && byName["後ろ身頃"]) {
             var neckSpec = (tgt.neck === null || tgt.neck === undefined) ? baseT.neck : tgt.neck;
             var neckArc = Math.round((patChainLen(byName["前身頃"].sew, 120, 14) + patChainLen(byName["後ろ身頃"].sew, 162, 20)) * 100) / 100;
-            var bandMm = patNeckBandMm(27.4);
+            var ribNeedPct = Math.round((neckArc / neckSpec - 1) * 1000) / 10;
+            var bandMm = patNeckBandMm(ribNeedPct / 100);
             var finW = (bandMm - 20) / 20;
             var neckFin = Math.round(neckSpec * 10) / 10;
             var neckCut = Math.round((neckSpec + 2.0) * 10) / 10;
-            var ribNeedPct = Math.round((neckArc / neckSpec - 1) * 1000) / 10;
             var armArc = patArmholeCm(byName["前身頃"].sew, byName["後ろ身頃"].sew);
             var armFin = Math.round(armArc * 0.95 * 10) / 10;
             var armCut = Math.round((armArc * 0.95 + 2.0) * 10) / 10;
@@ -7552,7 +7556,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
           ];
           if (ribInfo) info.push("リブはパーツごとの型紙（実線＝裁断線／点線＝つなぎ目の縫い線・つなぎ代1cm×2含む／青線＝折り線）／袖口リブの仕上がり一周 " + fmt(ribInfo.armFin) + "cm（袖ぐり " + fmt(ribInfo.armArc) + "cm の95%）／首ぐり縫い線 " + fmt(ribInfo.neckArc) + "cm（着せる時はここまで広がります。頭まわりがこれ以下なら通ります）");
           if (ribInfo) {
-            var ribWarnB = patRibStretchWarn(ribInfo.ribNeedPct);
+            var ribWarnB = patRibStretchWarn();
             if (ribWarnB) { info.push(ribWarnB); headH += 24; }
           }
           if (slInfo) {
@@ -8523,7 +8527,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             byName[nm] = { name: nm, sew: sew, cut: cut, w: cb.maxX - cb.minX, h: cb.maxY - cb.minY, cx: (sb.minX + sb.maxX) / 2, cy: (sb.minY + sb.maxY) / 2 };
           });
           var neckCalc = neckCalc0;
-          var neckBandMm = patNeckBandMm(pct);
+          var neckBandMm = patNeckBandMm(neckCalc.ribStretchPct / 100);
           var neckFinW = (neckBandMm - 20) / 20;
           var neckFin = Math.round(base.neck * 10) / 10;
           var neckCut = Math.round((base.neck + 2.0) * 10) / 10;
@@ -8547,10 +8551,10 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             "PINFORME 型紙 " + titleName + "（生地の伸縮率" + pct + "%で自動計算）",
             "目標寸法（cm）: 胴 " + fmt(conv) + "（生地の伸縮率" + pct + "%で計算） / 首 " + fmt(base.neck) + " / 着丈 " + fmt(base.back) + " / 前丈 " + fmt(base.front),
             "実線＝裁断線／点線＝縫い線（縫い代はOEMの型のまま）",
-            "首ぐり縫い線 " + fmt(neckCalc.sizeCm) + "cm（伸縮率" + pct + "%で算出：この生地で必要な首ぐり" + fmt(neckCalc.reqCm) + "cm" + (neckCalc.enlargeCm > 0 ? "・元の型の首ぐり" + fmt(WV.neckArc) + "cmを" + fmt(neckCalc.enlargeCm) + "cm広げて合わせました" : "・元の型の首ぐり" + fmt(WV.neckArc) + "cmのまま") + "）／首リブの仕上がり一周 " + fmt(neckFin) + "cm（首の寸法）・帯幅" + fmt(neckBandMm / 10) + "cm（仕上がり幅" + fmt(neckFinW) + "cm）・リブに必要な伸び " + fmt(neckCalc.ribStretchPct) + "%",
+            "首ぐり縫い線 " + fmt(neckCalc.sizeCm) + "cm（伸ばした時の大きさ" + fmt(neckCalc.stretchedCm) + "cmがどの生地でも同じになるよう、伸縮率" + pct + "%で算出した裁断サイズ" + (neckCalc.enlargeCm > 0 ? "：元の型の首ぐり" + fmt(WV.neckArc) + "cmを" + fmt(neckCalc.enlargeCm) + "cm広げて合わせました" : "：元の型の首ぐり" + fmt(WV.neckArc) + "cmのまま") + "）／首リブの仕上がり一周 " + fmt(neckFin) + "cm（首の寸法）・帯幅" + fmt(neckBandMm / 10) + "cm（仕上がり幅" + fmt(neckFinW) + "cm）・リブが賄う量 " + fmt(neckCalc.ribStretchPct) + "%",
             "リブはパーツごとの型紙（実線＝裁断線／点線＝つなぎ目の縫い線・つなぎ代1cm×2含む／青線＝折り線）／袖口リブの仕上がり一周 " + fmt(armFin) + "cm（袖ぐり " + fmt(WV.armArc) + "cm の95%）"
           ];
-          var ribWarnW = patRibStretchWarn(neckCalc.ribStretchPct);
+          var ribWarnW = patRibStretchWarn();
           if (ribWarnW) { info.push(ribWarnW); headH += 24; }
           var parts = [], body = "", y = margin;
           order.forEach(function (row, ri) {
@@ -10149,7 +10153,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-12-10-r67";
+        var BUILD_ID = "prod-2026-12-10-r68";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
