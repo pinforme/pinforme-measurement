@@ -1640,7 +1640,7 @@
       <!-- ============ 09 PATTERN MAKER ============ -->
       <section id="pattern">
         <div class="sec-head"><span class="sec-no">09</span><h2>型紙を作成する</h2></div>
-        <p class="sec-lead">OEM基準版と独自版v23、2つの型紙を並べて比べられます。作り（後ろ身頃が幅の約68%、前身頃は細いお腹パネル）はどちらもOEMのまま。独自版は、OEMから引き継ぐのは型の形だけで、寸法は最新の採寸データの帯平均から作り直したものです。34・40・45の帯はOEM基準版がなく、独自版のみです。サイズ帯の型紙は、犬種を選んで、その犬種の帯平均から作ります。IDで選んだ子の型紙は、その子の寸法に合わせて作ります。型紙は1つの自動計算で作ります。生地の伸縮率を入れると、身頃とリブ（首・袖口）のパーツをまとめて計算します。首のリブ幅は、生地の伸縮率から計算します（伸びる生地ほど幅は小さく、基準ニット27.4%で仕上がり1.0cm、伸びない織物5.5%で2.0cm）。</p>
+        <p class="sec-lead">OEM基準版と独自版v23、2つの型紙を並べて比べられます。作り（後ろ身頃が幅の約68%、前身頃は細いお腹パネル）はどちらもOEMのまま。独自版は、OEMから引き継ぐのは型の形だけで、寸法は最新の採寸データの帯平均から作り直したものです。34・40・45の帯はOEM基準版がなく、独自版のみです。サイズ帯の型紙は、犬種を選んで、その犬種の帯平均から作ります。IDで選んだ子の型紙は、その子の寸法に合わせて作ります。型紙は1つの自動計算で作ります。生地の伸縮率を入れると、身頃とリブ（首・袖口）のパーツをまとめて計算します。首のリブ幅は、リブが賄う量（首ぐり÷首−1）で計算します（20%以下で仕上がり1.0cm、42%以上で2.0cm、その間は比例）。</p>
         <div class="card">
           <div class="tabs" role="tablist" aria-label="型紙のもとにする寸法">
             <button class="tab-btn" id="ptabbtn-id" role="tab" aria-selected="true" aria-controls="ppanel-id">IDで選んだ子の実測</button>
@@ -7347,6 +7347,71 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
           var templateKey = (opts && opts.templateKey) || sizeKey;
           var byName = {};
           var genDog = (basisKey === "inhouse") ? patGenDogPieces(sizeKey, tgt, baseT, opts && opts.bandRange) : null;
+          // 首ぐりの伸縮換算（r69）: opts.neckStretchPct が渡された時だけ、
+          // 生地の伸縮率に合わせて首ぐりの裁断サイズを変える。決め方は
+          // 換算版（patWovenBuildSet）と同じ patNeckCalc:「伸ばした時の
+          // 大きさ」をどの生地でも同じにし、足りなければ patNeckScale で
+          // 首ぐりを広げる。広げた首ぐりは、この後のロンパース・袖・
+          // 袖ぐり縫い代の処理と、首リブの計算（生成後の身頃から実測する
+          // 弧÷首−1＝賄う量）へそのまま反映される。基準ニット27.4%では
+          // sizeCm＝生成した首ぐり弧長そのものになり、広げは起きず、
+          // 出力は換算なしの生成と完全一致する。opts が無い呼び出し
+          // （帯モードの通常生成・OEM）は従来どおり一切触らない。
+          var nsScaled = false, nsK = 1, nsOrigF = null, nsOrigB = null;
+          if (genDog && genDog["前身頃"] && genDog["後ろ身頃"] && opts &&
+              typeof opts.neckStretchPct === "number" && isFinite(opts.neckStretchPct)) {
+            var nsNeckSpec = (tgt.neck === null || tgt.neck === undefined) ? baseT.neck : tgt.neck;
+            var nsArc = Math.round((patChainLen(genDog["前身頃"].sew, 120, 14) + patChainLen(genDog["後ろ身頃"].sew, 162, 20)) * 100) / 100;
+            var nsCalc = patNeckCalc(nsNeckSpec, nsArc, opts.neckStretchPct);
+            if (nsCalc.sizeCm > nsArc + 0.05) {
+              nsK = nsCalc.sizeCm / nsArc;
+              // 拡大前の身頃を残す（長袖の袖ぐり縫い代付けが使う。下記）。
+              // patNeckScale は入力を書き換えないので参照の保存で足りる。
+              nsOrigF = { name: "前身頃", sew: genDog["前身頃"].sew, cut: genDog["前身頃"].cut };
+              nsOrigB = { name: "後ろ身頃", sew: genDog["後ろ身頃"].sew, cut: genDog["後ろ身頃"].cut };
+              var nsF = patNeckScale(genDog["前身頃"], 120, 14, nsK);
+              genDog["前身頃"].sew = nsF.sew; genDog["前身頃"].cut = nsF.cut;
+              var nsB = patNeckScale(genDog["後ろ身頃"], 162, 20, nsK);
+              genDog["後ろ身頃"].sew = nsB.sew; genDog["後ろ身頃"].cut = nsB.cut;
+              nsScaled = true;
+              // 裁断線の頂点を、縫い線の頂点の動きに付いて動かす付け直し
+              // （長袖の袖ぐり縫い代の裁断線にも使う）。付け直しの基準は
+              // 拡大前の座標：頂点ごとに拡大前の縫い線の最近頂点を探し、
+              // その頂点の移動量（最終の縫い線 − 拡大前の縫い線）を足す。
+              // arcSet を渡した場合は、最近頂点が首ぐり弧の上にある頂点
+              // だけを付け直し、それ以外は keepPts の現在値を返す。
+              var nsAnchorCut = function (basePts, keepPts, origSew, finalSew, arcSet) {
+                return basePts.map(function (p, i) {
+                  var bj = -1, bd = Infinity;
+                  for (var j = 0; j < origSew.length; j++) {
+                    var ddx = p[0] - origSew[j][0], ddy = p[1] - origSew[j][1];
+                    var dd = ddx * ddx + ddy * ddy;
+                    if (dd < bd) { bd = dd; bj = j; }
+                  }
+                  if (bj < 0 || (arcSet && !arcSet[bj])) return keepPts ? keepPts[i] : p;
+                  return [p[0] + (finalSew[bj][0] - origSew[bj][0]), p[1] + (finalSew[bj][1] - origSew[bj][1])];
+                });
+              };
+              var nsArcSetF = {}, nsArcSetB = {};
+              for (var ai = 120; ; ai = (ai + 1) % nsOrigF.sew.length) { nsArcSetF[ai] = true; if (ai === 14) break; }
+              for (var bi = 162; ; bi = (bi + 1) % nsOrigB.sew.length) { nsArcSetB[bi] = true; if (bi === 20) break; }
+              // 袖ぐりの鎖の引き直し（換算版が patArmRearc で行うのと
+              // 同じ作法）：拡大で粗れた袖ぐりの鎖（縫い線・裁断線）を
+              // 拡大前の身頃の区間構造で引き直す。首ぐりの鎖そのものは
+              // 触らないので、広げた首ぐりの大きさは変わらない。
+              patArmRearc(nsOrigF, genDog["前身頃"]);
+              patArmRearc(nsOrigB, genDog["後ろ身頃"]);
+              // 肩先の裁断線の角の付け直し：patNeckScale は頂点ごとに
+              // 首ぐり弧からの距離で重みを決めるため、弧の端の頂点
+              // （肩先）の裁断側の角（弧から約33mm、重み0）が置いて
+              // いかれ、弧側の頂点だけが動いて裁断線が折れる帯がある
+              // （SIZE50・67 の前身頃で交差2件を実測）。首ぐり側の
+              // 裁断線の頂点は、縫い線の首ぐり弧の頂点の動きに付いて
+              // 動かし直す（角も肩先の頂点と一緒に動く）。
+              genDog["前身頃"].cut = nsAnchorCut(nsOrigF.cut, genDog["前身頃"].cut, nsOrigF.sew, genDog["前身頃"].sew, nsArcSetF);
+              genDog["後ろ身頃"].cut = nsAnchorCut(nsOrigB.cut, genDog["後ろ身頃"].cut, nsOrigB.sew, genDog["後ろ身頃"].sew, nsArcSetB);
+            }
+          }
           var rpOpts = (basisKey === "inhouse" && opts && opts.rompers) ? opts.rompers : null;
           var slOpts = (basisKey === "inhouse" && opts && opts.sleeve) ? opts.sleeve : null;
           var rpBack = null, rpChecks = null;
@@ -7384,13 +7449,30 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             // ＋2mm と 1mm の大きい方、絶対上限3mm）を超えたら不合格に
             // する。片側だけ付いた場合は約10mmになるので十分に検出
             // できる（左右対称監査と同じ物差し）。
-            var saF = pgsBodyArmholeSA(genDog["前身頃"], 15, 59, 67);
-            var saB = pgsBodyArmholeSA(genDog["後ろ身頃"], 21, 45, 91);
+            // r69：首ぐりを広げた場合は、縫い代付けを拡大前の身頃で
+            // 行ってから、付けた裁断線の全頂点を、縫い線の頂点の動きに
+            // 付いて動かして最終の身頃に合わせる（nsAnchorCut、arcSet
+            // なし＝全頂点）。拡大後の身頃に直接付けると、首まわりの
+            // 縫い線と裁断線の間隔が3mm以下に縮む区間（肩先の付け根）
+            // があり、もう片側の袖ぐりを形から特定する判定がその区間を
+            // 袖ぐり側へ取り込んで特定に失敗する帯が出るため
+            // （SIZE42・48の前身頃で実測）。袖（この直前に生成）は
+            // 拡大後の身頃から作るので、袖ぐりの形・長さは拡大後の
+            // 身頃と一致したままになる。
+            var saSrcF = nsScaled ? nsOrigF : genDog["前身頃"];
+            var saSrcB = nsScaled ? nsOrigB : genDog["後ろ身頃"];
+            var saF = pgsBodyArmholeSA(saSrcF, 15, 59, 67);
+            var saB = pgsBodyArmholeSA(saSrcB, 21, 45, 91);
             if (!saF || !saB) throw new Error("body armhole SA failed");
             if (saF.checks.crossings_cut > 0 || saB.checks.crossings_cut > 0) throw new Error("body armhole SA crossings");
             if (saF.checks.mirror_cut_mm > saF.checks.mirror_limit_mm || saB.checks.mirror_cut_mm > saB.checks.mirror_limit_mm) throw new Error("body armhole SA mirror");
-            genDog["前身頃"].cut = saF.cut;
-            genDog["後ろ身頃"].cut = saB.cut;
+            if (nsScaled) {
+              genDog["前身頃"].cut = nsAnchorCut(saF.cut, null, nsOrigF.sew, genDog["前身頃"].sew, null);
+              genDog["後ろ身頃"].cut = nsAnchorCut(saB.cut, null, nsOrigB.sew, genDog["後ろ身頃"].sew, null);
+            } else {
+              genDog["前身頃"].cut = saF.cut;
+              genDog["後ろ身頃"].cut = saB.cut;
+            }
             slBodySA = { front: saF.checks, back: saB.checks };
           }
           PAT_DATA[basisKey][templateKey].forEach(function (p) {
@@ -9152,12 +9234,16 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
           if (inp.item === "longsleeve") {
             // 長袖Tシャツ: 独自版v23の身頃に袖を付けた1版だけを作る
             // （OEM基準版はタンクトップ専用のため出さない）。
-            // 伸縮換算はロンパースと同じく保留で、ここでは入れない。
+            // 身頃全体の伸縮換算（patWovenBuildSet）はタンクトップ専用の
+            // ため入れないが、首ぐりと首リブは r68 の設計どおり生地の
+            // 伸縮率で計算する（r69: neckStretchPct を渡す。27.4%では
+            // 無変更で、従来の生成と一致する）。
             try {
               sets.longsleeve = patBuildSet("inhouse", inp.sizeKey, inp.targets, inp.name + " 長袖", {
                 templateKey: inp.bandMode ? inp.band.baseLabel : inp.sizeKey,
                 baseT: inp.bandMode ? inp.targets : undefined,
                 bandRange: inp.bandMode ? [inp.band.lo, inp.band.hi] : undefined,
+                neckStretchPct: patWovenStretchPct,
                 sleeve: { leg: inp.frontLeg }
               });
             } catch (e) {
@@ -9182,12 +9268,16 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
           if (inp.item === "rompers") {
             // ロンパース: 独自版v23の生成に脚部分を付けた1版だけを作る
             // （OEM基準版はタンクトップ専用のため出さない）。
-            // 伸縮換算の扱いは保留（ユーザー指示待ち）。ここでは入れない。
+            // 身頃全体の伸縮換算（patWovenBuildSet）はタンクトップ専用の
+            // ため入れないが、首ぐりと首リブは r68 の設計どおり生地の
+            // 伸縮率で計算する（r69: neckStretchPct を渡す。27.4%では
+            // 無変更で、従来の生成と一致する）。
             try {
               sets.rompers = patBuildSet("inhouse", inp.sizeKey, inp.targets, inp.name + " ロンパース", {
                 templateKey: inp.bandMode ? inp.band.baseLabel : inp.sizeKey,
                 baseT: inp.bandMode ? inp.targets : undefined,
                 bandRange: inp.bandMode ? [inp.band.lo, inp.band.hi] : undefined,
+                neckStretchPct: patWovenStretchPct,
                 rompers: { legGirthUp: inp.legGirthUp }
               });
             } catch (e) {
@@ -9235,6 +9325,22 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
               if (PAT_WOVEN.sizes[inp.sizeKey]) {
                 sets.auto = patWovenBuildSet(inp.sizeKey, inp.name);
               }
+            }
+            if (!sets.auto && patWovenStretchPct !== 27.4) {
+              // 換算版（patWovenBuildSet）が作られない帯では、自動計算の
+              // 対象が無いまま伸縮率入力がどこにも効かなくなる（r68まで
+              // の実画面がそうだった）。その場合は、首ぐりと首リブに
+              // 伸縮換算を効かせた版を自動計算の対象として作る（r69。
+              // 身頃全体の換算は従来どおり換算版のある帯だけ）。基準
+              // ニット27.4%では首ぐり換算は無変更で独自版と同一内容に
+              // なるため、その場合は作らない（独自版へ寄せる）。
+              try {
+                sets.auto = patBuildSet("inhouse", inp.sizeKey, inp.targets, inp.name, {
+                  templateKey: inp.band.baseLabel, baseT: inp.targets,
+                  bandRange: [inp.band.lo, inp.band.hi],
+                  neckStretchPct: patWovenStretchPct
+                });
+              } catch (e) { /* 自動計算版が作れない場合は独自版のみで続行 */ }
             }
           } else {
             ["inhouse", "oem"].forEach(function (bk) {
@@ -10153,7 +10259,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-12-10-r68";
+        var BUILD_ID = "prod-2026-12-10-r69";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
