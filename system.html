@@ -1640,7 +1640,7 @@
       <!-- ============ 09 PATTERN MAKER ============ -->
       <section id="pattern">
         <div class="sec-head"><span class="sec-no">09</span><h2>型紙を作成する</h2></div>
-        <p class="sec-lead">OEM基準版と独自版v23、2つの型紙を並べて比べられます。作り（後ろ身頃が幅の約68%、前身頃は細いお腹パネル）はどちらもOEMのまま。独自版は、OEMから引き継ぐのは型の形だけで、寸法は最新の採寸データの帯平均から作り直したものです。34・40・45の帯はOEM基準版がなく、独自版のみです。サイズ帯の型紙は、犬種を選んで、その犬種の帯平均から作ります。IDで選んだ子の型紙は、その子の寸法に合わせて作ります。型紙は1つの自動計算で作ります。生地の伸縮率を入れると、身頃とリブ（首・袖口）のパーツをまとめて計算します。首のリブ幅は、首ぐりと首の寸法の差から計算します。</p>
+        <p class="sec-lead">OEM基準版と独自版v23、2つの型紙を並べて比べられます。作り（後ろ身頃が幅の約68%、前身頃は細いお腹パネル）はどちらもOEMのまま。独自版は、OEMから引き継ぐのは型の形だけで、寸法は最新の採寸データの帯平均から作り直したものです。34・40・45の帯はOEM基準版がなく、独自版のみです。サイズ帯の型紙は、犬種を選んで、その犬種の帯平均から作ります。IDで選んだ子の型紙は、その子の寸法に合わせて作ります。型紙は1つの自動計算で作ります。生地の伸縮率を入れると、身頃とリブ（首・袖口）のパーツをまとめて計算します。首のリブ幅は、生地の伸縮率から計算します（伸びる生地ほど幅は小さく、基準ニット27.4%で仕上がり1.0cm、伸びない織物5.5%で2.0cm）。</p>
         <div class="card">
           <div class="tabs" role="tablist" aria-label="型紙のもとにする寸法">
             <button class="tab-btn" id="ptabbtn-id" role="tab" aria-selected="true" aria-controls="ppanel-id">IDで選んだ子の実測</button>
@@ -3451,13 +3451,16 @@ setPINFORMEKarte=function(d){
           if (needPct > patRibStretchPct) return "⚠ リブに必要な伸び" + fmt(needPct) + "%が、リブ生地の伸縮率" + fmt(patRibStretchPct) + "%を超えています";
           return null;
         }
-        function patNeckBandMm(gapCm) {
-          var pts = [[3.8, 2.0], [8.2, 2.5], [14.6, 3.0]];
+        // 首リブの仕上がり幅は、身頃生地の伸縮率で決める（r67、2026-12-10決定）。
+        // 基準ニット27.4%では身頃側も伸びるため、仕上がり1.0cmで足りる。総柄織物
+        // （実測5.5%）では身頃が伸びず、首まわりで伸びるのはリブだけになるため
+        // 2.0cmにする（2026-11-26の決定）。その間は直線補間し、外側は端の値で止める。
+        // 帯幅(mm) = 仕上がり幅(cm)×20 + 20（四つ折りの折り込み分）。
+        function patNeckBandMm(pct) {
           var fin;
-          if (gapCm <= pts[0][0]) fin = pts[0][1];
-          else if (gapCm >= pts[2][0]) fin = pts[2][1];
-          else if (gapCm <= pts[1][0]) fin = pts[0][1] + (pts[1][1] - pts[0][1]) * (gapCm - pts[0][0]) / (pts[1][0] - pts[0][0]);
-          else fin = pts[1][1] + (pts[2][1] - pts[1][1]) * (gapCm - pts[1][0]) / (pts[2][0] - pts[1][0]);
+          if (pct >= 27.4) fin = 1.0;
+          else if (pct <= 5.5) fin = 2.0;
+          else fin = 2.0 + (1.0 - 2.0) * (pct - 5.5) / (27.4 - 5.5);
           fin = Math.round(fin * 10) / 10;
           return fin * 20 + 20;
         }
@@ -7402,7 +7405,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
           if (basisKey === "inhouse" && byName["前身頃"] && byName["後ろ身頃"]) {
             var neckSpec = (tgt.neck === null || tgt.neck === undefined) ? baseT.neck : tgt.neck;
             var neckArc = Math.round((patChainLen(byName["前身頃"].sew, 120, 14) + patChainLen(byName["後ろ身頃"].sew, 162, 20)) * 100) / 100;
-            var bandMm = patNeckBandMm(neckArc - neckSpec);
+            var bandMm = patNeckBandMm(27.4);
             var finW = (bandMm - 20) / 20;
             var neckFin = Math.round(neckSpec * 10) / 10;
             var neckCut = Math.round((neckSpec + 2.0) * 10) / 10;
@@ -8520,7 +8523,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             byName[nm] = { name: nm, sew: sew, cut: cut, w: cb.maxX - cb.minX, h: cb.maxY - cb.minY, cx: (sb.minX + sb.maxX) / 2, cy: (sb.minY + sb.maxY) / 2 };
           });
           var neckCalc = neckCalc0;
-          var neckBandMm = patNeckBandMm(neckCalc.sizeCm - base.neck);
+          var neckBandMm = patNeckBandMm(pct);
           var neckFinW = (neckBandMm - 20) / 20;
           var neckFin = Math.round(base.neck * 10) / 10;
           var neckCut = Math.round((base.neck + 2.0) * 10) / 10;
@@ -10146,7 +10149,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-12-10-r66";
+        var BUILD_ID = "prod-2026-12-10-r67";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
