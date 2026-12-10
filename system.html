@@ -7695,7 +7695,10 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             "実線＝裁断線／点線＝縫い線（縫い代はOEMの型のまま）",
             ribInfo ? "首リブの仕上がり一周 " + fmt(ribInfo.neckFin) + "cm（首の寸法）・帯幅" + fmt(ribInfo.bandMm / 10) + "cm（仕上がり幅" + fmt(ribInfo.finW) + "cm）" : "首まわりは型の形を変えず、リブの裁断で合わせます"
           ];
-          if (ribInfo) info.push("リブはパーツごとの型紙（実線＝裁断線／点線＝つなぎ目の縫い線・つなぎ代1cm×2含む／青線＝折り線）／袖口リブの仕上がり一周 " + fmt(ribInfo.armFin) + "cm（袖ぐり " + fmt(ribInfo.armArc) + "cm の95%）／首ぐり縫い線 " + fmt(ribInfo.neckArc) + "cm（着せる時はここまで広がります。頭まわりがこれ以下なら通ります）");
+          // r71: この行の armFin は袖口バインディング（袖ぐりに付ける帯）の
+          // 仕上がり一周。r70までは「袖口リブの仕上がり一周」と書いてあり、
+          // 長袖の袖口リブ本体の値と紛らわしかったため、パーツ名に合わせた。
+          if (ribInfo) info.push("リブはパーツごとの型紙（実線＝裁断線／点線＝つなぎ目の縫い線・つなぎ代1cm×2含む／青線＝折り線）／袖口バインディングの仕上がり一周 " + fmt(ribInfo.armFin) + "cm（袖ぐり " + fmt(ribInfo.armArc) + "cm の95%）／首ぐり縫い線 " + fmt(ribInfo.neckArc) + "cm（着せる時はここまで広がります。頭まわりがこれ以下なら通ります）");
           if (ribInfo) {
             var ribWarnB = patRibStretchWarn();
             if (ribWarnB) { info.push(ribWarnB); headH += 24; }
@@ -7714,6 +7717,12 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             info.push("ロンパースには後ろ裾内貼りは付けません");
             info.push("お腹の開きリブ: お腹の開きの縁一周 " + fmt(rpInfo.rib_loop_mm / 10) + "cm（繋ぎ目から縁だけをたどる輪：前身頃の裾の弧 " + fmt(rpInfo.rib_front_arc_mm / 10) + "cm＋後身頃の脇の自由部分 " + fmt(rpInfo.rib_side_free_mm / 10) + "cm＋後身頃の外側の自由部分 " + fmt(rpInfo.rib_outer_free_mm / 10) + "cm＋後身頃のアーチ " + fmt(rpInfo.arch_len_mm / 10) + "cm）に付けるリブ・仕上がり長さ " + fmt(rpInfo.rib_fin_mm / 10) + "cm（縁の95%）・帯幅" + fmt(rpInfo.rib_band_mm / 10) + "cm（仕上がり幅2.0cm） ※比率と帯幅は仮置き");
           }
+          // r71: 頭部テキストは info の行数分（1行24mm・最終行の下に6mm）
+          // の高さを確保する。行数が増えたアイテム（長袖・ロンパース）で
+          // 最後の行が身頃の肩先に重なっていたため。従来の headH で収まる
+          // 場合（タンク・OEM）は従来どおりの値になる。
+          var headNeed = margin + 18 + (info.length - 1) * 24 + 6;
+          if (headH < headNeed) headH = headNeed;
           var parts = [], body = "", y = margin;
           order.forEach(function (row, ri) {
             var x = margin;
@@ -7727,10 +7736,39 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
               (p.foldYs || []).forEach(function (fy) {
                 folds += '<line x1="0" y1="' + fy + '" x2="' + p.w + '" y2="' + fy + '" stroke="#7a9cc4" stroke-width="1"/>';
               });
+              var labelSvg;
+              // r71: 帯パーツの長いラベルは1行だとシートの外に出て切れる
+              // ため、区切りの「・」の手前で2行に分け、中心がシート内に
+              // 収まる位置へ寄せる。文字幅は全角15mm・半角はその0.55倍で
+              // 概算する。パーツデータ側の label は従来どおり1行のまま。
+              //   袖口リブ: 右端で末尾（仕上がり長さ・仕上がり一周）が切れる
+              //   首まわりバインディング: 左端で頭（パーツ名）が切れる
+              //   袖口バインディング: 右端で末尾（仕上がり一周）が切れる
+              var labelMark = null;
+              if (p.spec) {
+                if (nm === "袖口リブ") labelMark = "・仕上がり長さ";
+                else if (nm === "首まわりバインディング" || nm === "袖口バインディング") labelMark = "・仕上がり幅";
+              }
+              if (labelMark) {
+                var spAt = p.spec.indexOf(labelMark);
+                var ln1 = nm + " " + (spAt >= 0 ? p.spec.slice(0, spAt) : p.spec);
+                var ln2 = spAt >= 0 ? p.spec.slice(spAt + 1) : "";
+                var estW = function (s) { var w = 0; for (var ci = 0; ci < s.length; ci++) w += (s.charCodeAt(ci) > 255 ? 15 : 15 * 0.55); return w; };
+                var halfW = Math.max(estW(ln1), estW(ln2)) / 2;
+                var ccx = x + p.cx;
+                if (ccx < margin + halfW) ccx = margin + halfW;
+                if (ccx > sheetW - margin - halfW) ccx = sheetW - margin - halfW;
+                var lx = (ccx - x).toFixed(1);
+                labelSvg = '<text x="' + lx + '" y="' + (p.cy - 9).toFixed(1) + '" font-size="15" text-anchor="middle" fill="' + col[0] + '">' +
+                  '<tspan x="' + lx + '">' + ln1 + "</tspan>" +
+                  (ln2 ? '<tspan x="' + lx + '" dy="19">' + ln2 + "</tspan>" : "") + "</text>";
+              } else {
+                labelSvg = '<text x="' + p.cx.toFixed(1) + '" y="' + p.cy.toFixed(1) + '" font-size="15" text-anchor="middle" fill="' + col[0] + '">' + (p.spec ? nm + " " + p.spec : nm + " " + dim) + "</text>";
+              }
               body += '<g transform="translate(' + x.toFixed(1) + " " + y.toFixed(1) + ')">' +
                 '<path d="' + pathFrom(p.sew, true) + '" fill="none" stroke="#999" stroke-width="1.4" stroke-dasharray="7 6"/>' +
                 '<path d="' + pathFrom(p.cut, true) + '" fill="' + col[1] + '" fill-opacity="0.55" stroke="' + col[0] + '" stroke-width="2.4"/>' + folds +
-                '<text x="' + p.cx.toFixed(1) + '" y="' + p.cy.toFixed(1) + '" font-size="15" text-anchor="middle" fill="' + col[0] + '">' + (p.spec ? nm + " " + p.spec : nm + " " + dim) + "</text></g>";
+                labelSvg + "</g>";
               x += p.w + gap;
             });
             y += rowsH[ri] + gap;
@@ -8698,7 +8736,8 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             "目標寸法（cm）: 胴 " + fmt(conv) + "（生地の伸縮率" + pct + "%で計算） / 首 " + fmt(base.neck) + " / 着丈 " + fmt(base.back) + " / 前丈 " + fmt(base.front),
             "実線＝裁断線／点線＝縫い線（縫い代はOEMの型のまま）",
             "首ぐり縫い線 " + fmt(neckCalc.sizeCm) + "cm（伸ばした時の大きさ" + fmt(neckCalc.stretchedCm) + "cmがどの生地でも同じになるよう、伸縮率" + pct + "%で算出した裁断サイズ" + (neckCalc.enlargeCm > 0 ? "：元の型の首ぐり" + fmt(WV.neckArc) + "cmを" + fmt(neckCalc.enlargeCm) + "cm広げて合わせました" : "：元の型の首ぐり" + fmt(WV.neckArc) + "cmのまま") + "）／首リブの仕上がり一周 " + fmt(neckFin) + "cm（首の寸法）・帯幅" + fmt(neckBandMm / 10) + "cm（仕上がり幅" + fmt(neckFinW) + "cm）・リブが賄う量 " + fmt(neckCalc.ribStretchPct) + "%",
-            "リブはパーツごとの型紙（実線＝裁断線／点線＝つなぎ目の縫い線・つなぎ代1cm×2含む／青線＝折り線）／袖口リブの仕上がり一周 " + fmt(armFin) + "cm（袖ぐり " + fmt(WV.armArc) + "cm の95%）"
+            // r71: armFin は袖口バインディングの仕上がり一周（patBuildSet 側の同行と同じ文面にそろえた）。
+            "リブはパーツごとの型紙（実線＝裁断線／点線＝つなぎ目の縫い線・つなぎ代1cm×2含む／青線＝折り線）／袖口バインディングの仕上がり一周 " + fmt(armFin) + "cm（袖ぐり " + fmt(WV.armArc) + "cm の95%）"
           ];
           var ribWarnW = patRibStretchWarn();
           if (ribWarnW) { info.push(ribWarnW); headH += 24; }
@@ -8715,10 +8754,32 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
               (p.foldYs || []).forEach(function (fy) {
                 folds += '<line x1="0" y1="' + fy + '" x2="' + p.w + '" y2="' + fy + '" stroke="#7a9cc4" stroke-width="1"/>';
               });
+              // r71追加: patBuildSet と同じ流儀で、首まわり・袖口の
+              // バインディングのラベルを「・仕上がり幅」の手前で2行に
+              // 分け、中心がシート内に収まる位置へ寄せる（1行だと首は
+              // 左端で頭が、袖口は右端で末尾が切れるため）。
+              var labelSvgW;
+              var labelMarkW = (p.spec && (nm === "首まわりバインディング" || nm === "袖口バインディング")) ? "・仕上がり幅" : null;
+              if (labelMarkW) {
+                var spAtW = p.spec.indexOf(labelMarkW);
+                var ln1W = nm + " " + (spAtW >= 0 ? p.spec.slice(0, spAtW) : p.spec);
+                var ln2W = spAtW >= 0 ? p.spec.slice(spAtW + 1) : "";
+                var estWW = function (s) { var w = 0; for (var ci = 0; ci < s.length; ci++) w += (s.charCodeAt(ci) > 255 ? 15 : 15 * 0.55); return w; };
+                var halfWW = Math.max(estWW(ln1W), estWW(ln2W)) / 2;
+                var ccxW = x + p.cx;
+                if (ccxW < margin + halfWW) ccxW = margin + halfWW;
+                if (ccxW > sheetW - margin - halfWW) ccxW = sheetW - margin - halfWW;
+                var lxW = (ccxW - x).toFixed(1);
+                labelSvgW = '<text x="' + lxW + '" y="' + (p.cy - 9).toFixed(1) + '" font-size="15" text-anchor="middle" fill="' + col[0] + '">' +
+                  '<tspan x="' + lxW + '">' + ln1W + "</tspan>" +
+                  (ln2W ? '<tspan x="' + lxW + '" dy="19">' + ln2W + "</tspan>" : "") + "</text>";
+              } else {
+                labelSvgW = '<text x="' + p.cx.toFixed(1) + '" y="' + p.cy.toFixed(1) + '" font-size="15" text-anchor="middle" fill="' + col[0] + '">' + (p.spec ? nm + " " + p.spec : nm + " " + dim) + "</text>";
+              }
               body += '<g transform="translate(' + x.toFixed(1) + " " + y.toFixed(1) + ')">' +
                 '<path d="' + pathFrom(p.sew, true) + '" fill="none" stroke="#999" stroke-width="1.4" stroke-dasharray="7 6"/>' +
                 '<path d="' + pathFrom(p.cut, true) + '" fill="' + col[1] + '" fill-opacity="0.55" stroke="' + col[0] + '" stroke-width="2.4"/>' + folds +
-                '<text x="' + p.cx.toFixed(1) + '" y="' + p.cy.toFixed(1) + '" font-size="15" text-anchor="middle" fill="' + col[0] + '">' + (p.spec ? nm + " " + p.spec : nm + " " + dim) + "</text></g>";
+                labelSvgW + "</g>";
               x += p.w + gap;
             });
             y += rowsH[ri] + gap;
@@ -10325,7 +10386,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-12-11-r70";
+        var BUILD_ID = "prod-2026-12-11-r71";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
