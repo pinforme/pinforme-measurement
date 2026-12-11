@@ -7460,6 +7460,20 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
               // 動かし直す（角も肩先の頂点と一緒に動く）。
               genDog["前身頃"].cut = nsAnchorCut(nsOrigF.cut, genDog["前身頃"].cut, nsOrigF.sew, genDog["前身頃"].sew, nsArcSetF);
               genDog["後ろ身頃"].cut = nsAnchorCut(nsOrigB.cut, genDog["後ろ身頃"].cut, nsOrigB.sew, genDog["後ろ身頃"].sew, nsArcSetB);
+              // 脇の縫い合わせ長の付け直し（r73）: 首ぐり拡大で前身頃の
+              // 脇辺だけが伸び、後ろ身頃と長さがずれるため、後ろ身頃の
+              // 繋ぎ目頂点で長さをそろえる（patFixSideSeam。首ぐり弧・
+              // 袖ぐり鎖の端点は動かさないので、首ぐり・袖ぐり・リブの
+              // 計算値は変わらない）。この後のロンパース・袖・袖ぐり
+              // 縫い代の処理は付け直し後の身頃から作る。
+              var nsFixB = patFixSideSeam(genDog["後ろ身頃"], genDog["前身頃"].sew);
+              genDog["後ろ身頃"].sew = nsFixB.sew; genDog["後ろ身頃"].cut = nsFixB.cut;
+              // 肩の縫い合わせ長の付け直し（r73）: 首ぐり拡大で後ろ身頃の
+              // 肩辺だけが縮むため、首ぐり鎖の付け直しで長さを拡大前へ
+              // 戻す（patFixShoulderSeam。首ぐり弧長は厳密に不変で、
+              // 袖ぐり鎖・前身頃は動かさない）。
+              var nsFixB2 = patFixShoulderSeam(genDog["後ろ身頃"], nsOrigB.sew);
+              genDog["後ろ身頃"].sew = nsFixB2.sew; genDog["後ろ身頃"].cut = nsFixB2.cut;
             }
           }
           var rpOpts = (basisKey === "inhouse" && opts && opts.rompers) ? opts.rompers : null;
@@ -7831,6 +7845,157 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             });
           }
           return { sew: mv(t.sew), cut: mv(t.cut) };
+        }
+        // 脇の縫い合わせ長の付け直し（r73、2026-12-12）: 伸縮率換算の
+        // 変形（patWovenMove の横移動と patNeckScale の首ぐり拡大）は、
+        // 前身頃の脇辺（idx14→15／119→120）だけを伸ばしてしまう。
+        // 前身頃の脇辺は「変形が掛からない首ぐり弧の端点（14/120）」と
+        // 「変形が掛かる側の点（15/119）」を結ぶためで、後ろ身頃の脇辺
+        // （45→46／136→137）は両端とも変形の外（首経路）または同じ
+        // 重み（換算版）なので長さが変わらない。このため換算後に前後で
+        // 最大6mm超の差が出ていた（実測: 総柄5.5%タンク SIZE37 で
+        // +4.35mm、長袖・ロンパースの首経路でも +2.8〜5.5mm）。
+        // 付け直しは後ろ身頃の繋ぎ目頂点（46/136）で行う。この頂点は
+        // 首ぐり弧・袖ぐり鎖・肩の縫い合わせのどの端点でもなく、動か
+        // しても首ぐり・袖ぐり・リブの計算値は変わらない（前身頃側の
+        // 端点 14/120 は首ぐり弧、15/119 は袖ぐり鎖の端点なので動かせ
+        // ない）。繋ぎ目を脇辺の延長方向へ差の全量だけ動かし、動きは
+        // 脇の輪郭に沿って PGV_BLEND_MM(18mm) 先まで smoothstep で
+        // 減衰させて輪郭に折れを作らない。裁断線は縫い線の最近頂点の
+        // 移動に追従させる（nsAnchorCut と同じ作法）。入力は書き換え
+        // ず、差が 0.01mm 未満なら元のピースをそのまま返す。
+        function patFixSideSeam(backPiece, frontSew) {
+          var sew = backPiece.sew, cut = backPiece.cut;
+          var sides = [
+            { f: [14, 15], b: [45, 46], j: 46, step: 1 },
+            { f: [119, 120], b: [136, 137], j: 136, step: -1 }
+          ];
+          var disp = sew.map(function () { return [0, 0]; });
+          var any = false;
+          sides.forEach(function (sd) {
+            var Lf = Math.hypot(frontSew[sd.f[1]][0] - frontSew[sd.f[0]][0], frontSew[sd.f[1]][1] - frontSew[sd.f[0]][1]);
+            // b は輪郭の並び順のペアで、繋ぎ目 j は辺によって端が違う
+            // （左は b[1]=46、右は b[0]=136）。延長方向 u は必ず
+            // 「袖ぐり側の端点（アンカー）→繋ぎ目」の向きに取る。
+            var jn = sew[sd.j];
+            var aIdx = (sd.b[0] === sd.j) ? sd.b[1] : sd.b[0];
+            var a = sew[aIdx];
+            var Lb = Math.hypot(jn[0] - a[0], jn[1] - a[1]);
+            if (Lb < 1e-9) return;
+            var delta = Lf - Lb;
+            if (Math.abs(delta) < 0.01) return;
+            any = true;
+            var ux = (jn[0] - a[0]) / Lb, uy = (jn[1] - a[1]) / Lb;
+            disp[sd.j] = [delta * ux, delta * uy];
+            var n = sew.length, cur = sd.j, s = 0;
+            for (var t = 0; t < n; t++) {
+              var nxt = (cur + sd.step + n) % n;
+              if (nxt === sd.j || nxt === aIdx) break;
+              s += Math.hypot(sew[nxt][0] - sew[cur][0], sew[nxt][1] - sew[cur][1]);
+              if (s >= PGV_BLEND_MM) break;
+              var u = 1 - s / PGV_BLEND_MM;
+              var wgt = u * u * (3 - 2 * u);
+              disp[nxt] = [delta * ux * wgt, delta * uy * wgt];
+              cur = nxt;
+            }
+          });
+          if (!any) return backPiece;
+          var newSew = sew.map(function (p, i) { return [p[0] + disp[i][0], p[1] + disp[i][1]]; });
+          var newCut = cut.map(function (p) {
+            var bj = -1, bd = Infinity;
+            for (var j = 0; j < sew.length; j++) {
+              var ddx = p[0] - sew[j][0], ddy = p[1] - sew[j][1];
+              var dd = ddx * ddx + ddy * ddy;
+              if (dd < bd) { bd = dd; bj = j; }
+            }
+            if (bj < 0) return [p[0], p[1]];
+            return [p[0] + disp[bj][0], p[1] + disp[bj][1]];
+          });
+          return { sew: newSew, cut: newCut };
+        }
+        // 肩の縫い合わせ長の付け直し（r73）: 換算（総柄の横移動＋首ぐり
+        // 拡大、長袖・ロンパースの首ぐり拡大）で後ろ身頃の肩辺だけが
+        // 伸び縮みし、前身頃と長さがずれる。肩の端点（後 20/162 と
+        // 21/161）は首ぐり弧・袖ぐり鎖の端点そのものなので、脇の直しの
+        // ように端点を辺方向へ動かすことはできない。代わりに後ろ身頃の
+        // 首ぐり鎖を、その肩側の半分の関節だけを使った回転の合成で
+        // わずかに曲げて端点 20/162 を動かし、肩辺の長さを換算前の
+        // 長さへ戻す。回転の合成は首ぐり鎖の全区間長を厳密に保つので
+        // 首ぐり弧長・首リブ等の計算値は変わらず、袖ぐり鎖と前身頃には
+        // 一切触れない。鎖の中央の頂点は動かさない。戻し先 refBackSew は、
+        // 首経路では拡大前の後ろ身頃、総柄経路では土台の後ろ身頃
+        // （どちらも「換算前の肩」）。差が 0.01mm 未満の側は何もしない。
+        function patFixShoulderSeam(backPiece, refBackSew) {
+          var sew = backPiece.sew, cut = backPiece.cut;
+          if (!sew || !cut || !refBackSew || sew.length !== refBackSew.length) return backPiece;
+          var n = sew.length;
+          var N = [], k0 = 162;
+          while (true) { N.push(k0); if (k0 === 20 || N.length > n) break; k0 = (k0 + 1) % n; }
+          if (N.length < 8 || N[N.length - 1] !== 20) return backPiece;
+          var m = N.length, half = Math.floor(m / 2);
+          function segLen(P, a, b) { return Math.hypot(P[b][0] - P[a][0], P[b][1] - P[a][1]); }
+          function bent(base, is20, s) {
+            var P = base.map(function (p) { return [p[0], p[1]]; });
+            var co = Math.cos(s), si = Math.sin(s), k, j, piv, dx, dy;
+            if (is20) {
+              for (k = m - 2; k >= half; k--) {
+                piv = P[N[k]];
+                for (j = k + 1; j < m; j++) {
+                  dx = P[N[j]][0] - piv[0]; dy = P[N[j]][1] - piv[1];
+                  P[N[j]] = [piv[0] + dx * co - dy * si, piv[1] + dx * si + dy * co];
+                }
+              }
+            } else {
+              for (k = 1; k <= half; k++) {
+                piv = P[N[k]];
+                for (j = 0; j < k; j++) {
+                  dx = P[N[j]][0] - piv[0]; dy = P[N[j]][1] - piv[1];
+                  P[N[j]] = [piv[0] + dx * co - dy * si, piv[1] + dx * si + dy * co];
+                }
+              }
+            }
+            return P;
+          }
+          var work = sew.map(function (p) { return [p[0], p[1]]; });
+          var any = false;
+          [{ anchor: 20, free: 21, is20: true }, { anchor: 162, free: 161, is20: false }].forEach(function (sd) {
+            var target = segLen(refBackSew, sd.anchor, sd.free);
+            var cur = segLen(work, sd.anchor, sd.free);
+            if (Math.abs(target - cur) < 0.01) return;
+            var f = function (s) { return segLen(bent(work, sd.is20, s), sd.anchor, sd.free) - target; };
+            // f は単調とは限らないため細かく走査して符号変化を探し、
+            // |s| が最小の解を二分法で詰める
+            var best = null, prevS = -0.05, prevF = f(prevS);
+            for (var s = -0.0475; s <= 0.0501; s += 0.0025) {
+              var fv = f(s);
+              if (fv * prevF < 0) {
+                var lo = prevS, hi = s, flo = prevF;
+                for (var it = 0; it < 50; it++) {
+                  var mid = (lo + hi) / 2, fm = f(mid);
+                  if (fm * flo <= 0) { hi = mid; } else { lo = mid; flo = fm; }
+                }
+                var sol = (lo + hi) / 2;
+                if (best === null || Math.abs(sol) < Math.abs(best)) best = sol;
+              }
+              prevS = s; prevF = fv;
+            }
+            if (best === null || best === 0) return;
+            work = bent(work, sd.is20, best);
+            any = true;
+          });
+          if (!any) return backPiece;
+          var disp = work.map(function (p, i) { return [p[0] - sew[i][0], p[1] - sew[i][1]]; });
+          var newCut = cut.map(function (p) {
+            var bj = -1, bd = Infinity;
+            for (var j = 0; j < n; j++) {
+              var ddx = p[0] - sew[j][0], ddy = p[1] - sew[j][1];
+              var dd = ddx * ddx + ddy * ddy;
+              if (dd < bd) { bd = dd; bj = j; }
+            }
+            if (bj < 0) return [p[0], p[1]];
+            return [p[0] + disp[bj][0], p[1] + disp[bj][1]];
+          });
+          return { sew: work, cut: newCut };
         }
         function patHemArcSample(E, C, fracs, ref) {
           // 土台データ（案A）と同じ作り方：E（裾の角）→C（中心点）を通り、円の中心が
@@ -8687,6 +8852,24 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             PAT_DATA.inhouse[sizeKey].forEach(function (p) {
               if ((p.name === "前身頃" || p.name === "後ろ身頃") && moved[p.name]) patArmRearc(p, moved[p.name]);
             });
+          }
+          // 脇の縫い合わせ長の付け直し（r73）: 換算の横移動と首ぐり
+          // 拡大で前身頃の脇辺だけが伸び、後ろ身頃と長さがずれるため、
+          // 後ろ身頃の繋ぎ目頂点で長さをそろえる（patFixSideSeam。
+          // 内貼りの合わせ直しは付け直し後の後ろ身頃に合わせる）。
+          // 基準の伸縮率（PAT_WOVEN.ref = 27.4%）では換算が掛からず
+          // 土台の長さのまま（差は土台固有の 0.2mm 級）なので、従来の
+          // 生成と完全一致させるため付け直しはしない。
+          if (pct !== PAT_WOVEN.ref) {
+            moved["後ろ身頃"] = patFixSideSeam(moved["後ろ身頃"], moved["前身頃"].sew);
+            // 肩の縫い合わせ長の付け直し（r73）: 換算で後ろ身頃の肩辺
+            // だけが伸びるため、首ぐり鎖の付け直しで長さを土台へ戻す
+            // （patFixShoulderSeam。首ぐり弧長は厳密に不変で、袖ぐり鎖・
+            // 前身頃は動かさない）。内貼りの合わせ直しは付け直し後の
+            // 後ろ身頃に合わせる。
+            var wBaseBack = null;
+            PAT_DATA.inhouse[sizeKey].forEach(function (p) { if (p.name === "後ろ身頃") wBaseBack = p; });
+            if (wBaseBack) moved["後ろ身頃"] = patFixShoulderSeam(moved["後ろ身頃"], wBaseBack.sew);
           }
           // 内貼りの合わせ直し：換算で後ろ身頃の輪郭からずれた内貼りを、
           // 裾・袖ぐりの引き直しと首ぐり拡大が済んだ後の輪郭へ合わせ直す
@@ -10386,7 +10569,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-12-11-r71";
+        var BUILD_ID = "prod-2026-12-12-r73";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
