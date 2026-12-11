@@ -7391,6 +7391,255 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
           };
           return { sleeveA: sleeveA, sleeveB: sleeveB, checks: checks };
         }
+        // 裁断線の尖り・段差の解消（r72、ユーザー承認 2026-12-11「全部確認後進めてね」）。
+        // 縫い線（sew）は一切変えない。直すのは裁断線（cut）の尖り・段差だけ。
+        // 帯パーツ（矩形）は対象外（呼び出し側で身頃・内貼り・袖にだけ適用する）。
+        // 適用ルール（全パーツ・全箇所に共通の1ルール）:
+        //   フラグ条件（裁断線の頂点ごと）:
+        //     (1) 縫い線までの距離 > 15.0mm
+        //     (2) 内角 < 40.0°
+        //     (3) 段差: 距離 >= 10.0mm かつ 両隣の低い方との差 >= 5.0mm
+        //   落とし方:
+        //     ・(1)(2) のラン（連続したフラグ頂点）: ランの両側を裁断線沿いに
+        //       歩き、縫い線までの距離が 13.0mm 以下になる最初の点を端点として
+        //       弦で結ぶ（歩行の弧長は 2.5〜30.0mm に制限。弦は 8.0mm 以下の
+        //       区間に分割する）。端点が既存の頂点から 0.05mm 以内なら、その
+        //       頂点に吸着させる（同一点の重複を作らないため）。
+        //       ただし内角<40°の頂点を含まず、端点間の弧長が 45mm を超える
+        //       「長く緩やかなラン」は、弦1本では内側へ潜りすぎるため、鎖の
+        //       形のまま各頂点を縫い線方向へ滑らせて距離 13.0mm にそろえる。
+        //     ・(3) の段差はピーク頂点1つだけを対象にする。落差のある側は
+        //       「隣の距離 + 1.0mm」を目標に歩き、落差のない側は隣の頂点
+        //       そのものを弦の端点にする（途中で止めると新しい段差ができるため）。
+        //   距離・角度のパスは最大3回繰り返し、段差パスは1回。
+        //   閉じ点の重複（先頭=末尾）は外して処理し、最後に戻す。
+        //   連続した重複点（0.01mm 未満）は除く。
+        //   フラグが無ければ入力をそのまま返す（無影響パーツは不変）。
+        //   例外時は元の裁断線を返す（生成を止めないための安全弁。
+        //   検証済みの経路では発動しない）。
+        function patCutBevel(sewIn, cutIn) {
+          var MAXD = 15.0, MINANG = 40.0, TARGET = 13.0;
+          var STEP_D = 10.0, STEP_J = 5.0;
+          var MINARC = 2.5, MAXARC = 30.0, CHORD_SEG = 8.0;
+          var SLIDE_SPAN = 45.0, SNAP = 0.05;
+          function dseg(p, a, b) {
+            var dx = b[0] - a[0], dy = b[1] - a[1];
+            var L2 = dx * dx + dy * dy, t = 0;
+            if (L2 > 0) { t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2; if (t < 0) t = 0; if (t > 1) t = 1; }
+            var qx = a[0] + t * dx, qy = a[1] + t * dy;
+            return [Math.hypot(p[0] - qx, p[1] - qy), qx, qy];
+          }
+          function distTo(p, poly) {
+            var best = Infinity;
+            for (var i = 0; i < poly.length; i++) {
+              var d = dseg(p, poly[i], poly[(i + 1) % poly.length])[0];
+              if (d < best) best = d;
+            }
+            return best;
+          }
+          function nearestTo(p, poly) {
+            var best = null;
+            for (var i = 0; i < poly.length; i++) {
+              var r = dseg(p, poly[i], poly[(i + 1) % poly.length]);
+              if (best === null || r[0] < best[0]) best = r;
+            }
+            return best;
+          }
+          function anglesOf(poly) {
+            var n = poly.length, s = 0, i;
+            for (i = 0; i < n; i++) { var a = poly[i], b = poly[(i + 1) % n]; s += a[0] * b[1] - b[0] * a[1]; }
+            var sgn = s > 0 ? 1 : -1, out = [];
+            for (i = 0; i < n; i++) {
+              var p = poly[(i - 1 + n) % n], c = poly[i], q = poly[(i + 1) % n];
+              var v1x = c[0] - p[0], v1y = c[1] - p[1], v2x = q[0] - c[0], v2y = q[1] - c[1];
+              var l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+              if (l1 < 1e-9 || l2 < 1e-9) { out.push(180); continue; }
+              var turn = Math.atan2(v1x * v2y - v1y * v2x, v1x * v2x + v1y * v2y) * 180 / Math.PI;
+              out.push(sgn * turn >= 0 ? 180 - Math.abs(turn) : 180 + Math.abs(turn));
+            }
+            return out;
+          }
+          function runsOf(flags) {
+            var n = flags.length;
+            if (!flags.some(function (f) { return f; })) return [];
+            if (flags.every(function (f) { return f; })) return [[0, n - 1]];
+            var start = flags.indexOf(false);
+            var runs = [], cur = null;
+            for (var k = 0; k < n; k++) {
+              var idx = (start + 1 + k) % n;
+              if (flags[idx]) { if (cur === null) cur = [idx, idx]; else cur[1] = idx; }
+              else if (cur !== null) { runs.push(cur); cur = null; }
+            }
+            if (cur !== null) runs.push(cur);
+            return runs;
+          }
+          function walkPoint(cut, sew, start, dirn, target, blocked) {
+            var n = cut.length, arc = 0, cur = start, guard = 0;
+            while (arc < MAXARC && guard++ < 100000) {
+              var nxt = ((cur + dirn) % n + n) % n;
+              if (blocked.has(nxt) && nxt !== start) break;
+              var a = cut[cur], b = cut[nxt];
+              var seg = Math.hypot(b[0] - a[0], b[1] - a[1]);
+              if (seg < 1e-12) { cur = nxt; continue; }
+              var steps = Math.max(1, Math.floor(seg / 0.25));
+              var hit = null;
+              for (var s = 1; s <= steps; s++) {
+                var t = s / steps;
+                if (arc + seg * t < MINARC) continue;
+                var p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                if (distTo(p, sew) <= target) { hit = [p, arc + seg * t]; break; }
+              }
+              if (hit) {
+                if (Math.hypot(hit[0][0] - b[0], hit[0][1] - b[1]) <= SNAP) return [[b[0], b[1]], nxt, hit[1]];
+                return [hit[0], cur, hit[1]];
+              }
+              arc += seg; cur = nxt;
+            }
+            var want = arc < MINARC ? MINARC : Math.min(MAXARC, arc > 0 ? arc : MAXARC);
+            var arc2 = 0; cur = start; guard = 0;
+            while (guard++ < 100000) {
+              var nx2 = ((cur + dirn) % n + n) % n;
+              var a2 = cut[cur], b2 = cut[nx2];
+              var seg2 = Math.hypot(b2[0] - a2[0], b2[1] - a2[1]);
+              if (arc2 + seg2 >= want) {
+                var t2 = seg2 > 0 ? (want - arc2) / seg2 : 0;
+                var p2 = [a2[0] + (b2[0] - a2[0]) * t2, a2[1] + (b2[1] - a2[1]) * t2];
+                if (Math.hypot(p2[0] - b2[0], p2[1] - b2[1]) <= SNAP) return [[b2[0], b2[1]], nx2, want];
+                return [p2, cur, want];
+              }
+              arc2 += seg2; cur = nx2;
+            }
+            return [[cut[start][0], cut[start][1]], start, 0];
+          }
+          function chordPoints(q1, q2) {
+            var L = Math.hypot(q2[0] - q1[0], q2[1] - q1[1]);
+            if (L <= CHORD_SEG) return [q1, q2];
+            var k = Math.ceil(L / CHORD_SEG), out = [];
+            for (var i = 0; i <= k; i++) out.push([q1[0] + (q2[0] - q1[0]) * (i / k), q1[1] + (q2[1] - q1[1]) * (i / k)]);
+            return out;
+          }
+          function slidePoint(p, sew) {
+            var r = nearestTo(p, sew), d = r[0];
+            if (d <= TARGET || d < 1e-9) return [p[0], p[1]];
+            var ratio = (d - TARGET) / d;
+            return [p[0] + (r[1] - p[0]) * ratio, p[1] + (r[2] - p[1]) * ratio];
+          }
+          function spanArc(cut, u, v) {
+            var n = cut.length, s = 0, i = u;
+            while (i !== v) {
+              var j = (i + 1) % n;
+              s += Math.hypot(cut[j][0] - cut[i][0], cut[j][1] - cut[i][1]);
+              i = j;
+            }
+            return s;
+          }
+          function assemble(cut, ops) {
+            var n = cut.length, deleted = new Set(), anchorOf = {};
+            ops.forEach(function (op) {
+              var anchors = [];
+              op.del.forEach(function (i) { if (!op.del.has((i - 1 + n) % n)) anchors.push(i); });
+              if (anchors.length !== 1) throw new Error("patCutBevel: anchor not unique");
+              anchorOf[anchors[0]] = op.pts;
+              op.del.forEach(function (i) { deleted.add(i); });
+            });
+            var origin = -1, i;
+            for (i = 0; i < n; i++) if (!deleted.has(i)) { origin = i; break; }
+            if (origin < 0) throw new Error("patCutBevel: all deleted");
+            var out = [];
+            for (var k = 0; k < n; k++) {
+              var idx = (origin + k) % n;
+              if (anchorOf[idx]) out.push.apply(out, anchorOf[idx]);
+              if (deleted.has(idx)) continue;
+              out.push(cut[idx]);
+            }
+            return out;
+          }
+          function bevelPass(cut, sew, mode) {
+            var n = cut.length, i;
+            var ia = anglesOf(cut), ds = [];
+            for (i = 0; i < n; i++) ds.push(distTo(cut[i], sew));
+            function fk(i) {
+              var d = ds[i];
+              return [d > MAXD, ia[i] < MINANG,
+                      d >= STEP_D && (d - Math.min(ds[(i - 1 + n) % n], ds[(i + 1) % n])) >= STEP_J];
+            }
+            var flags = [], flaggedAll = new Set();
+            for (i = 0; i < n; i++) {
+              var f = fk(i);
+              var on = mode === "da" ? (f[0] || f[1]) : (f[2] && !f[0] && !f[1]);
+              flags.push(on);
+              if (on) flaggedAll.add(i);
+            }
+            if (!flaggedAll.size) return [cut, 0];
+            var ops = [];
+            runsOf(flags).forEach(function (run) {
+              var a = run[0], b = run[1], members = [], i2 = a;
+              while (true) { members.push(i2); if (i2 === b) break; i2 = (i2 + 1) % n; }
+              var blocked = new Set();
+              flaggedAll.forEach(function (x) { if (members.indexOf(x) < 0) blocked.add(x); });
+              var q1, u, q2, v, delList, k;
+              if (mode === "step") {
+                var peak = members[0];
+                members.forEach(function (m) {
+                  if (ds[m] > ds[peak] || (ds[m] === ds[peak] && ia[m] < ia[peak])) peak = m;
+                });
+                var pb = (peak - 1 + n) % n, pf = (peak + 1) % n, r1, r2;
+                if (ds[peak] - ds[pb] >= STEP_J) { r1 = walkPoint(cut, sew, peak, -1, ds[pb] + 1.0, blocked); q1 = r1[0]; u = r1[1]; }
+                else { q1 = [cut[pb][0], cut[pb][1]]; u = pb; }
+                if (ds[peak] - ds[pf] >= STEP_J) { r2 = walkPoint(cut, sew, peak, 1, ds[pf] + 1.0, blocked); q2 = r2[0]; v = r2[1]; }
+                else { q2 = [cut[pf][0], cut[pf][1]]; v = pf; }
+                delList = []; i2 = u;
+                while (true) { delList.push(i2); if (i2 === v) break; i2 = (i2 + 1) % n; }
+                ops.push({ del: new Set(delList), pts: chordPoints(q1, q2) });
+              } else {
+                var w1 = walkPoint(cut, sew, a, -1, TARGET, blocked); q1 = w1[0]; u = w1[1];
+                var w2 = walkPoint(cut, sew, b, 1, TARGET, blocked); q2 = w2[0]; v = w2[1];
+                delList = []; i2 = u;
+                while (true) { delList.push(i2); if (i2 === v) break; i2 = (i2 + 1) % n; }
+                var span = w1[2] + spanArc(cut, a, b) + w2[2];
+                var hasSharp = members.some(function (m) { return ia[m] < MINANG; });
+                if (!hasSharp && span > SLIDE_SPAN) {
+                  var pts = [q1];
+                  for (k = 1; k < delList.length - 1; k++) pts.push(slidePoint(cut[delList[k]], sew));
+                  pts.push(q2);
+                  ops.push({ del: new Set(delList), pts: pts });
+                } else {
+                  ops.push({ del: new Set(delList), pts: chordPoints(q1, q2) });
+                }
+              }
+            });
+            return [assemble(cut, ops), ops.length];
+          }
+          function dedupe(poly) {
+            var out = [];
+            poly.forEach(function (p) {
+              if (out.length && Math.hypot(p[0] - out[out.length - 1][0], p[1] - out[out.length - 1][1]) < 0.01) return;
+              out.push(p);
+            });
+            if (out.length > 2 && Math.hypot(out[0][0] - out[out.length - 1][0], out[0][1] - out[out.length - 1][1]) < 0.01) out.pop();
+            return out;
+          }
+          try {
+            var sew = sewIn;
+            var cut = cutIn.map(function (p) { return [p[0], p[1]]; });
+            var hadDup = false;
+            if (cut.length > 2 && Math.hypot(cut[0][0] - cut[cut.length - 1][0], cut[0][1] - cut[cut.length - 1][1]) < 1e-9) {
+              cut = cut.slice(0, cut.length - 1); hadDup = true;
+            }
+            for (var it = 0; it < 3; it++) {
+              var r = bevelPass(cut, sew, "da");
+              if (!r[1]) break;
+              cut = dedupe(r[0]);
+            }
+            var r2 = bevelPass(cut, sew, "step");
+            if (r2[1]) cut = dedupe(r2[0]);
+            if (hadDup) cut = cut.concat([[cut[0][0], cut[0][1]]]);
+            return cut;
+          } catch (e) {
+            if (typeof console !== "undefined" && console.warn) console.warn("patCutBevel fallback", e && e.message);
+            return cutIn;
+          }
+        }
         function patBuildSet(basisKey, sizeKey, tgt, titleName, opts) {
           var B = PAT_BASE[basisKey];
           var baseT = (opts && opts.baseT) || B.targets[sizeKey];
@@ -7533,7 +7782,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
                 return [Math.round((q[0] - cb.minX) * 100) / 100, Math.round((cb.maxY - q[1]) * 100) / 100];
               });
             }
-            var sew = loc(t.sew), cut = loc(t.cut);
+            var sew = loc(t.sew), cut = patCutBevel(sew, loc(t.cut));
             var sb = patBBox(sew);
             byName[p.name] = { name: p.name, sew: sew, cut: cut, w: cb.maxX - cb.minX, h: cb.maxY - cb.minY, cx: (sb.minX + sb.maxX) / 2, cy: (sb.minY + sb.maxY) / 2 };
           });
@@ -7566,7 +7815,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
                 return [Math.round((q[0] - rcb.minX) * 100) / 100, Math.round((rcb.maxY - q[1]) * 100) / 100];
               });
             };
-            var rsew = rloc(rpBack.sew), rcut = rloc(rpBack.cut);
+            var rsew = rloc(rpBack.sew), rcut = patCutBevel(rsew, rloc(rpBack.cut));
             var rsb = patBBox(rsew);
             byName["後ろ身頃（ロンパース）"] = { name: "後ろ身頃（ロンパース）", sew: rsew, cut: rcut, w: rcb.maxX - rcb.minX, h: rcb.maxY - rcb.minY, cx: (rsb.minX + rsb.maxX) / 2, cy: (rsb.minY + rsb.maxY) / 2 };
             delete byName["後ろ身頃"];
@@ -7655,7 +7904,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
                   return [Math.round((q[0] - scb.minX) * 100) / 100, Math.round((scb.maxY - q[1]) * 100) / 100];
                 });
               }
-              var ssew = sloc(pc.sew), scut = sloc(pc.cut);
+              var ssew = sloc(pc.sew), scut = patCutBevel(ssew, sloc(pc.cut));
               var ssb = patBBox(ssew);
               byName[nm] = { name: nm, sew: ssew, cut: scut, w: scb.maxX - scb.minX, h: scb.maxY - scb.minY, cx: (ssb.minX + ssb.maxX) / 2, cy: (ssb.minY + ssb.maxY) / 2 };
             });
@@ -8706,7 +8955,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
                 return [Math.round((q[0] - cb.minX) * 100) / 100, Math.round((cb.maxY - q[1]) * 100) / 100];
               });
             }
-            var sew = loc(t.sew), cut = loc(t.cut);
+            var sew = loc(t.sew), cut = patCutBevel(sew, loc(t.cut));
             var sb = patBBox(sew);
             byName[nm] = { name: nm, sew: sew, cut: cut, w: cb.maxX - cb.minX, h: cb.maxY - cb.minY, cx: (sb.minX + sb.maxX) / 2, cy: (sb.minY + sb.maxY) / 2 };
           });
@@ -10386,7 +10635,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-12-11-r71";
+        var BUILD_ID = "prod-2026-12-11-r72";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
