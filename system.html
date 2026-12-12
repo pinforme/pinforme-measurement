@@ -7391,6 +7391,773 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
           };
           return { sleeveA: sleeveA, sleeveB: sleeveB, checks: checks };
         }
+// 段階7 自前構築の JS 移植 (Python: build_stage5.py / build_stage6_v7.py /
+// check_stage7_v8.py と同じ計算)。点は [x, y] (mm)、輪郭は点の配列。
+
+// ---------- 基本ユーティリティ ----------
+function ogInterp(xs, ys, x) {
+  if (x <= xs[0]) return ys[0];
+  if (x >= xs[xs.length - 1]) return ys[ys.length - 1];
+  let lo = 0, hi = xs.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xs[m] <= x) lo = m; else hi = m; }
+  const t = (x - xs[lo]) / (xs[hi] - xs[lo]);
+  return ys[lo] + t * (ys[hi] - ys[lo]);
+}
+function ogArclen(pts) {
+  let s = 0;
+  for (let i = 0; i < pts.length - 1; i++) s += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+  return s;
+}
+function ogReconstruct(prof, A, B, n, vScale) {
+  n = n || 101; vScale = (vScale === undefined) ? 1.0 : vScale;
+  const chord = [B[0] - A[0], B[1] - A[1]];
+  const Lc = Math.hypot(chord[0], chord[1]);
+  const e = [chord[0] / Lc, chord[1] / Lc], perp = [-e[1], e[0]];
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const ss = i / (n - 1);
+    const u = ogInterp(prof.s, prof.u, ss), v = ogInterp(prof.s, prof.v, ss) * vScale;
+    out.push([A[0] + u * Lc * e[0] + v * Lc * perp[0], A[1] + u * Lc * e[1] + v * Lc * perp[1]]);
+  }
+  return out;
+}
+function ogSelfIntersects(poly) {
+  let p = poly;
+  if (p.length > 1 && Math.abs(p[0][0] - p[p.length - 1][0]) < 1e-9 && Math.abs(p[0][1] - p[p.length - 1][1]) < 1e-9) p = p.slice(0, -1);
+  const n = p.length, locs = [];
+  for (let i = 0; i < n; i++) {
+    const a1 = p[i], b1 = p[(i + 1) % n], d1 = [b1[0] - a1[0], b1[1] - a1[1]];
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      const a2 = p[j], b2 = p[(j + 1) % n], d2 = [b2[0] - a2[0], b2[1] - a2[1]];
+      const den = d1[0] * d2[1] - d1[1] * d2[0];
+      if (Math.abs(den) <= 1e-12) continue;
+      const t = ((a2[0] - a1[0]) * d2[1] - (a2[1] - a1[1]) * d2[0]) / den;
+      const u = ((a2[0] - a1[0]) * d1[1] - (a2[1] - a1[1]) * d1[0]) / den;
+      if (t > 0 && t < 1 && u > 0 && u < 1) locs.push([i, j]);
+    }
+  }
+  return { count: locs.length, locs: locs };
+}
+function ogSolveDepth(prof, A, xFixed, targetArc, lo, hi) {
+  const arc = function (y) { return ogArclen(ogReconstruct(prof, A, [xFixed, y])); };
+  let tries = 0;
+  while (arc(hi) < targetArc && tries < 4) { hi = hi * 1.3 + 20.0; tries++; }
+  if (arc(lo) > targetArc || arc(hi) < targetArc) throw new Error('solve_depth bracket fail');
+  for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (arc(mid) < targetArc) lo = mid; else hi = mid; }
+  return (lo + hi) / 2;
+}
+function ogDropDup(pts) {
+  const p = pts.slice();
+  if (p.length > 1 && Math.abs(p[0][0] - p[p.length - 1][0]) < 1e-9 && Math.abs(p[0][1] - p[p.length - 1][1]) < 1e-9) p.pop();
+  return p;
+}
+function ogCumlenOpen(pts) {
+  const c = [0.0];
+  for (let i = 0; i < pts.length - 1; i++) c.push(c[i] + Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]));
+  return c;
+}
+function ogChainAt(pts, cum, s) {
+  s = Math.max(cum[0], Math.min(cum[cum.length - 1], s));
+  let lo = 0, hi = cum.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= s) lo = m; else hi = m; }
+  // np.searchsorted(cum, s) は cum[i] <= s の最初の位置ではなく s が入る位置。
+  // chain_at は searchsorted-1 を使う: cum[i] <= s < cum[i+1] になる i。
+  let i = lo;
+  i = Math.max(0, Math.min(i, pts.length - 2));
+  const seg = cum[i + 1] - cum[i];
+  const t = seg === 0 ? 0 : (s - cum[i]) / seg;
+  return [pts[i][0] + t * (pts[i + 1][0] - pts[i][0]), pts[i][1] + t * (pts[i + 1][1] - pts[i][1])];
+}
+function ogTangentAt(pts, cum, s, h) {
+  h = h || 3.0;
+  const a = ogChainAt(pts, cum, s - h), b = ogChainAt(pts, cum, s + h);
+  const v = [b[0] - a[0], b[1] - a[1]], L = Math.hypot(v[0], v[1]);
+  return L ? [v[0] / L, v[1] / L] : [1.0, 0.0];
+}
+function ogMiterOffset(pts, edgeWidths, miterLimit) {
+  const P = pts, n = P.length;
+  let area2 = 0;
+  for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n]; area2 += a[0] * b[1] - b[0] * a[1]; }
+  const normals = [];
+  for (let i = 0; i < n; i++) {
+    const a = P[i], b = P[(i + 1) % n];
+    let t = [b[0] - a[0], b[1] - a[1]]; const L = Math.hypot(t[0], t[1]);
+    t = L ? [t[0] / L, t[1] / L] : [1.0, 0.0];
+    normals.push(area2 > 0 ? [t[1], -t[0]] : [-t[1], t[0]]);
+  }
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const i0 = (i - 1 + n) % n;
+    const n1 = normals[i0], w1 = edgeWidths[i0], n2 = normals[i], w2 = edgeWidths[i];
+    const A = [P[i][0] + n1[0] * w1, P[i][1] + n1[1] * w1];
+    const B = [P[i][0] + n2[0] * w2, P[i][1] + n2[1] * w2];
+    const d1 = [P[i][0] - P[i0][0], P[i][1] - P[i0][1]];
+    const d2 = [P[(i + 1) % n][0] - P[i][0], P[(i + 1) % n][1] - P[i][1]];
+    const den = d1[0] * d2[1] - d1[1] * d2[0];
+    if (Math.abs(den) < 1e-9) {
+      const nv = [n1[0] + n2[0], n1[1] + n2[1]], L = Math.hypot(nv[0], nv[1]);
+      const dir = L ? [nv[0] / L, nv[1] / L] : n1;
+      out.push([P[i][0] + dir[0] * (w1 + w2) / 2, P[i][1] + dir[1] * (w1 + w2) / 2]);
+      continue;
+    }
+    const t = ((B[0] - A[0]) * d2[1] - (B[1] - A[1]) * d2[0]) / den;
+    const M = [A[0] + t * d1[0], A[1] + t * d1[1]];
+    if (miterLimit !== null && miterLimit !== undefined &&
+        Math.hypot(M[0] - P[i][0], M[1] - P[i][1]) > miterLimit * Math.max(w1, w2)) {
+      out.push([P[i][0] + n1[0] * w1, P[i][1] + n1[1] * w1]);
+      out.push([P[i][0] + n2[0] * w2, P[i][1] + n2[1] * w2]);
+    } else out.push(M);
+  }
+  return out;
+}
+function ogSegWidths(nEdges, segs, rule) {
+  const w = new Array(nEdges).fill(0);
+  for (const name of Object.keys(segs)) for (const i of segs[name]) w[i] = rule[name];
+  return w;
+}
+function ogRange(a, b) { const o = []; for (let i = a; i < b; i++) o.push(i); return o; }
+
+// ---------- 構築 (段階5/6 v4 + 段階7 v8) ----------
+let OG_PARAMS = null; // {PB, PF, FACING_PROF}
+function ogSetParams(p) { OG_PARAMS = p; }
+
+function ogScaleNeckDepths(neckHalf, npY, k) {
+  if (k === 1.0) return neckHalf.map(p => [p[0], p[1]]);
+  return neckHalf.map(p => [p[0], npY + k * (p[1] - npY)]);
+}
+function ogMirrorRight(right) {
+  const left = [];
+  for (let i = right.length - 2; i >= 0; i--) left.push([-right[i][0], right[i][1]]);
+  return right.concat(left);
+}
+function ogBackSegs() {
+  return { '首ぐり': ogRange(0, 100).concat(ogRange(704, 804)), '肩': [100, 703],
+    '袖ぐり': ogRange(101, 201).concat(ogRange(603, 703)), '脇辺': [201, 602],
+    '脇自由辺': ogRange(202, 302).concat(ogRange(502, 602)), '裾': ogRange(302, 502) };
+}
+function ogFrontSegs() {
+  return { '首ぐり': ogRange(0, 100).concat(ogRange(504, 604)), '肩': [100, 503],
+    '袖ぐり': ogRange(101, 201).concat(ogRange(403, 503)), '脇辺': [201, 402],
+    '裾弧': ogRange(202, 402) };
+}
+function ogConstructBack(size, chest, neck, backLen, opts) {
+  opts = opts || {};
+  const neckK = opts.neckK || 1.0;
+  const P = OG_PARAMS.PB[size], R = P.ratios, PROF = P.profiles;
+  const SH = OG_PARAMS.PF[size].shared_rules;
+  const halfBw = chest * R['back_width/chest'] / 2.0;
+  let NC = [0.0, 0.0];
+  const NP = [neck * R['neck_halfwidth/neck'], -neck * R['neck_rise/neck']];
+  const neckHalf = ogScaleNeckDepths(ogReconstruct(PROF.neck_half, NC, NP), NP[1], neckK);
+  NC = neckHalf[0];
+  const shLen = neck * SH['shoulder_len/neck (pooled)'];
+  const ang = R.shoulder_angle_deg * Math.PI / 180;
+  const ST = [NP[0] + shLen * Math.cos(ang), NP[1] + shLen * Math.sin(ang)];
+  const apY = ogSolveDepth(PROF.armhole, ST, halfBw, chest * R['armhole_arc_back/chest'], ST[1] + 5.0, backLen * 0.6);
+  const AP = [halfBw, apY];
+  const arm = ogReconstruct(PROF.armhole, ST, AP);
+  const seamVec = [backLen * SH['seam_dx/back_len (pooled)'], backLen * SH['seam_dy/back_len (pooled)']];
+  const SJ = opts.sjOverride ? [opts.sjOverride[0], opts.sjOverride[1]] : [AP[0] + seamVec[0], AP[1] + seamVec[1]];
+  let HC = [halfBw * R['HC_x/halfwidth'], backLen * R['HC_depth/back_len']];
+  if (opts.hcOverride) HC = [opts.hcOverride[0], opts.hcOverride[1]];
+  const side = ogReconstruct(PROF.side_free, SJ, HC);
+  const HM = [0.0, backLen];
+  const hemHalf = ogReconstruct(PROF.hem_half, HC, HM);
+  const right = [NC].concat(neckHalf.slice(1), [ST], arm.slice(1), [SJ], side.slice(1), hemHalf.slice(1));
+  const full = ogMirrorRight(right);
+  let maxX = -1e18, minX = 1e18;
+  for (const p of full) { maxX = Math.max(maxX, p[0]); minX = Math.min(minX, p[0]); }
+  const meas = { width: maxX - minX, back_len: HM[1], neck_arc_back: 2 * ogArclen(neckHalf),
+    shoulder_len: Math.hypot(ST[0] - NP[0], ST[1] - NP[1]), armhole_arc_back: ogArclen(arm),
+    AP_depth: AP[1], side_seam_seg: Math.hypot(SJ[0] - AP[0], SJ[1] - AP[1]), SJ_depth: SJ[1],
+    side_free_arc: ogArclen(side), hem_arc_full: 2 * ogArclen(hemHalf),
+    SJ: SJ, AP: AP, HC: HC, HM: HM, NP: NP, ST: ST, NC_depth: NC[1], neck_k: neckK };
+  return { outline: full, segs: ogBackSegs(), meas: meas, cross: ogSelfIntersects(full).count,
+           neck_half: neckHalf, arm_chain: arm, side_chain: side };
+}
+function ogFrontRiseMm(size, chest) {
+  const R = OG_PARAMS.PF[size].ratios;
+  return R['hem_sag(SJ-HM)/front_width'] * (chest * R['front_width/chest']);
+}
+function ogConstructFront(size, chest, neck, backLen, frontLen, opts) {
+  opts = opts || {};
+  const neckK = opts.neckK || 1.0;
+  const P = OG_PARAMS.PF[size], R = P.ratios, PROF = P.profiles, SH = P.shared_rules;
+  const halfFw = chest * R['front_width/chest'] / 2.0;
+  let NC = [0.0, 0.0];
+  const NP = [neck * R['neck_halfwidth_f/neck'], -neck * R['neck_rise_f/neck']];
+  const neckHalf = ogScaleNeckDepths(ogReconstruct(PROF.neck_half_f, NC, NP), NP[1], neckK);
+  NC = neckHalf[0];
+  const shLen = neck * SH['shoulder_len/neck (pooled)'];
+  const ang = R.shoulder_angle_f_deg * Math.PI / 180;
+  const ST = [NP[0] + shLen * Math.cos(ang), NP[1] + shLen * Math.sin(ang)];
+  const apY = ogSolveDepth(PROF.armhole_f, ST, halfFw, chest * R['armhole_arc_f/chest'], ST[1] + 5.0, frontLen * 1.05);
+  const AP = [halfFw, apY];
+  const arm = ogReconstruct(PROF.armhole_f, ST, AP);
+  const seamVec = [backLen * SH['seam_dx/back_len (pooled)'], backLen * SH['seam_dy/back_len (pooled)']];
+  const SJ = opts.sjOverride ? [opts.sjOverride[0], opts.sjOverride[1]] : [AP[0] + seamVec[0], AP[1] + seamVec[1]];
+  let HM, rise, hem;
+  if (opts.frontTarget === undefined || opts.frontTarget === null) {
+    rise = ogFrontRiseMm(size, chest);
+    HM = [0.0, SJ[1] - rise];
+    hem = ogReconstruct(PROF.hem_f, SJ, HM);
+  } else {
+    HM = [0.0, opts.frontTarget];
+    rise = SJ[1] - HM[1];
+    const n = ogReconstruct(PROF.hem_f, SJ, HM).length;
+    let t0 = opts.sjTangent;
+    const tL = Math.hypot(t0[0], t0[1]); t0 = [t0[0] / tL, t0[1] / tL];
+    hem = ogGenArch(SJ, HM, t0, n);
+    if (hem === null) {
+      const P0 = SJ, P3 = HM, P1 = [SJ[0] + t0[0] * 2.5, SJ[1] + t0[1] * 2.5];
+      const P2 = [HM[0] + 0.5 * SJ[0], HM[1]];
+      hem = [];
+      for (let i = 0; i < n; i++) {
+        const t = i / (n - 1), u = 1 - t;
+        hem.push([u * u * u * P0[0] + 3 * u * u * t * P1[0] + 3 * u * t * t * P2[0] + t * t * t * P3[0],
+                  u * u * u * P0[1] + 3 * u * u * t * P1[1] + 3 * u * t * t * P2[1] + t * t * t * P3[1]]);
+      }
+      hem[0] = [SJ[0], SJ[1]]; hem[n - 1] = [HM[0], HM[1]];
+    }
+  }
+  const right = [NC].concat(neckHalf.slice(1), [ST], arm.slice(1), [SJ], hem.slice(1));
+  const full = ogMirrorRight(right);
+  let maxX = -1e18, minX = 1e18;
+  for (const p of full) { maxX = Math.max(maxX, p[0]); minX = Math.min(minX, p[0]); }
+  const meas = { width: maxX - minX, front_len: HM[1], front_len_input: frontLen, rise_mm: rise,
+    neck_arc_front: 2 * ogArclen(neckHalf), shoulder_len: Math.hypot(ST[0] - NP[0], ST[1] - NP[1]),
+    armhole_arc_front: ogArclen(arm), AP_depth: AP[1],
+    side_seam_seg: Math.hypot(SJ[0] - AP[0], SJ[1] - AP[1]), SJ_depth: SJ[1],
+    belly_arc_full: 2 * ogArclen(hem), SJ: SJ, AP: AP, HM: HM, NP: NP, ST: ST,
+    NC_depth: NC[1], neck_k: neckK };
+  return { outline: full, segs: ogFrontSegs(), meas: meas, cross: ogSelfIntersects(full).count,
+           neck_half: neckHalf, arm_chain: arm, hem_chain: hem };
+}
+function ogGenArch(SJ, HM, t0, n) {
+  const dxTotal = SJ[0] - HM[0], rise = SJ[1] - HM[1];
+  if (rise <= 0.05 || dxTotal <= 1.0) return null;
+  const theta0 = Math.atan2(-t0[1], -t0[0]);
+  if (!(theta0 > 0.03 && theta0 < 1.45)) return null;
+  const rStar = rise / dxTotal;
+  const us = []; for (let i = 0; i < 400; i++) us.push((i + 0.5) / 400);
+  function ratio(p) {
+    let sc = 0, ss = 0;
+    for (const u of us) { const ph = theta0 * Math.pow(1 - u, p); sc += Math.cos(ph); ss += Math.sin(ph); }
+    return (ss / 400) / (sc / 400);
+  }
+  let p;
+  if (ratio(0.3) < rStar) p = 0.3;
+  else if (ratio(80.0) > rStar) p = 80.0;
+  else {
+    let lo = 0.3, hi = 80.0;
+    for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (ratio(mid) > rStar) lo = mid; else hi = mid; }
+    p = (lo + hi) / 2;
+  }
+  let mc = 0; for (const u of us) mc += Math.cos(theta0 * Math.pow(1 - u, p));
+  const L = dxTotal / (mc / 400);
+  const steps = 2000, ds = L / steps;
+  const xs = [SJ[0]], ys = [SJ[1]];
+  let cx = SJ[0], cy = SJ[1];
+  for (let i = 0; i < steps; i++) {
+    const s = (i + 0.5) / steps, ph = theta0 * Math.pow(1 - s, p);
+    cx -= Math.cos(ph) * ds; cy -= Math.sin(ph) * ds;
+    xs.push(cx); ys.push(cy);
+  }
+  const hem = [];
+  for (let i = 0; i < n; i++) {
+    const idx = Math.floor(i * steps / (n - 1));
+    hem.push([xs[idx], ys[idx]]);
+  }
+  hem[0] = [SJ[0], SJ[1]]; hem[n - 1] = [HM[0], HM[1]];
+  return hem;
+}
+function ogSolveNeckK(size, kind, chest, neck, backLen, frontLen, targetArc) {
+  function arc(k) {
+    if (kind === 'back') return ogConstructBack(size, chest, neck, backLen, { neckK: k }).meas.neck_arc_back;
+    return ogConstructFront(size, chest, neck, backLen, frontLen, { neckK: k }).meas.neck_arc_front;
+  }
+  let lo = 0.05, hi = 1.0, tries = 0;
+  while (arc(hi) < targetArc && tries < 8) { hi = hi * 1.4 + 0.3; tries++; }
+  if (arc(lo) > targetArc || arc(hi) < targetArc) throw new Error('neck_k bracket fail kind=' + kind);
+  for (let i = 0; i < 45; i++) {
+    const mid = (lo + hi) / 2, a = arc(mid);
+    if (Math.abs(a - targetArc) <= 0.01) return mid;
+    if (a < targetArc) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+function ogPatNeckCalc(neckCm, arcCm, pct) {
+  const size = Math.max(arcCm * 1.274 / (1 + pct / 100), neckCm * 1.18 / (1 + pct / 100));
+  return Math.round(size * 100) / 100;
+}
+function ogPatNeckBandMm(ratio) {
+  let fin;
+  if (ratio <= 0.20) fin = 1.0; else if (ratio >= 0.42) fin = 2.0; else fin = 1.0 + (ratio - 0.20) / 0.22;
+  return { mm: Math.round(fin * 20 + 20), fin: Math.round(fin * 100) / 100 };
+}
+function ogNeckInfo(neckMm, physArcMm, pct) {
+  const cut = ogPatNeckCalc(neckMm / 10, physArcMm / 10, pct);
+  const b = ogPatNeckBandMm(cut / (neckMm / 10) - 1.0);
+  return { arc_cm: Math.round(physArcMm / 10 * 100) / 100, cut_cm: cut, rib_band_mm: b.mm,
+           rib_fin_cm: b.fin, rib_len_cut_cm: Math.round((neckMm / 10 + 2.0) * 100) / 100 };
+}
+const OG_RULE_BACK = { '首ぐり': 0.7, '肩': 10.0, '袖ぐり': 0.0, '脇辺': 10.0, '脇自由辺': 10.0, '裾': 10.0 };
+const OG_RULE_FRONT = { '首ぐり': 0.0, '肩': 10.0, '袖ぐり': 0.0, '脇辺': 10.0, '裾弧': 10.5 };
+function ogCutOf(piece, rule) {
+  return ogMiterOffset(piece.outline, ogSegWidths(piece.outline.length, piece.segs, rule), null);
+}
+function ogChestRule(meanMm, topMm, pct) {
+  const raw = (topMm + 5.0) / (1.0 + pct / 100.0);
+  const rounded = Math.round(raw / 5.0) * 5.0;
+  return Math.max(meanMm, rounded);
+}
+
+// ---------- 内貼り ----------
+function ogPchipFn(xs, ys) {
+  const n = xs.length, h = [], delta = [];
+  for (let i = 0; i < n - 1; i++) { h.push(xs[i + 1] - xs[i]); delta.push((ys[i + 1] - ys[i]) / h[i]); }
+  const m = new Array(n).fill(0);
+  for (let i = 1; i < n - 1; i++) {
+    if (delta[i - 1] * delta[i] <= 0) m[i] = 0.0;
+    else {
+      const w1 = 2 * h[i] + h[i - 1], w2 = h[i] + 2 * h[i - 1];
+      m[i] = (w1 + w2) / (w1 / delta[i - 1] + w2 / delta[i]);
+    }
+  }
+  function endSlope(h0, h1, d0, d1) {
+    let mm = ((2 * h0 + h1) * d0 - h0 * d1) / (h0 + h1);
+    if (mm * d0 <= 0) return 0.0;
+    if (d0 * d1 < 0 && Math.abs(mm) > 3 * Math.abs(d0)) return 3 * d0;
+    return mm;
+  }
+  m[0] = endSlope(h[0], h[1], delta[0], delta[1]);
+  m[n - 1] = endSlope(h[n - 2], h[n - 3], delta[n - 2], delta[n - 3]);
+  return function (s) {
+    if (s <= xs[0]) return ys[0];
+    if (s >= xs[n - 1]) return ys[n - 1];
+    let lo = 0, hi = n - 1;
+    while (hi - lo > 1) { const md = (lo + hi) >> 1; if (xs[md] <= s) lo = md; else hi = md; }
+    const i = lo, t = (s - xs[i]) / h[i], t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h[i] * m[i] +
+           (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h[i] * m[i + 1];
+  };
+}
+function ogBuildFacing(backOutline, size) {
+  const prof = OG_PARAMS.FACING_PROF[size];
+  const wgrid = prof.wgrid;
+  const pairs = Object.keys(wgrid).map(k => [Number(k), wgrid[k]]).sort((a, b) => a[0] - b[0]);
+  const dg = pairs.map(p => p[0]);
+  const wg = pairs.map(p => p[1]);
+  function wOf(d) { if (Math.abs(d) >= dg[dg.length - 1]) return 0.0; return ogInterp(dg, wg, d); }
+  const out = backOutline.map(p => [p[0], p[1]]);
+  const closed = out.concat([out[0]]);
+  const cum = ogCumlenOpen(closed);
+  const uSJ = cum[202], uHM = cum[402], uSJr = cum[602];
+  const over = prof.tip_beyond_SJ_left_mm;
+  const uStart = uSJ - over, uEnd = uSJr + over;
+  let cenX = 0, cenY = 0; for (const p of out) { cenX += p[0]; cenY += p[1]; }
+  const cen = [cenX / out.length, cenY / out.length];
+  const dsList = [];
+  for (let d = -(uHM - uStart); d <= (uEnd - uHM) + 0.1; d += 2.0) dsList.push(d);
+  const dEnd = uEnd - uHM;
+  if (dsList[dsList.length - 1] < dEnd - 1e-9) {
+    if (dEnd - dsList[dsList.length - 1] < 0.5) dsList[dsList.length - 1] = dEnd;
+    else dsList.push(dEnd);
+  }
+  const tap = prof.tip_taper;
+  let cx = [], cy = [];
+  if (tap) { cx = tap.s_mm.map(Number); cy = tap.w_mm.map(v => (v === null || v === undefined) ? 0.0 : Number(v)); }
+  else { cx = [0.0, 20.0]; cy = [0.0, 15.0]; }
+  const nTap = cx.length;
+  const halfLen = prof.half_len || (dg[dg.length - 1] + 5.0);
+  for (const sExt of [24.0, 28.0, 33.0, 39.0, 46.0]) {
+    const dExt = halfLen - sExt;
+    if (dExt > 0 && dExt < dg[dg.length - 1]) {
+      const wExt = ogInterp(dg, wg, dExt);
+      if (wExt > 0) { cx.push(sExt); cy.push(wExt); }
+    }
+  }
+  const ord = cx.map((v, i) => i).sort((a, b) => cx[a] - cx[b]);
+  cx = ord.map(i => cx[i]); cy = ord.map(i => cy[i]);
+  const tipFn = ogPchipFn(cx, cy);
+  const STIP = cx[cx.length - 1];
+  const SBLEND = cx.length > nTap ? STIP - 12.0 : STIP;
+  const dLim = Math.max(0.0, halfLen - STIP);
+  const outer = [], inner = [];
+  for (const d of dsList) {
+    const u = uHM + d;
+    const p = ogChainAt(closed, cum, u);
+    outer.push(p);
+    const tan = ogTangentAt(closed, cum, u);
+    let nrm = [tan[1], -tan[0]];
+    if (nrm[0] * (cen[0] - p[0]) + nrm[1] * (cen[1] - p[1]) < 0) nrm = [-nrm[0], -nrm[1]];
+    const wProf = wOf(d);
+    const sTip = Math.max(Math.min(u - uStart, uEnd - u), 0.0);
+    let w;
+    if (sTip <= SBLEND) w = tipFn(sTip);
+    else if (sTip < STIP) {
+      let a = (sTip - SBLEND) / (STIP - SBLEND);
+      a = a * a * a * (a * (a * 6.0 - 15.0) + 10.0);
+      const wP = wProf > 0 ? wProf : tipFn(sTip);
+      w = (1 - a) * tipFn(sTip) + a * wP;
+    } else {
+      const wProfC = wOf(Math.max(-dLim, Math.min(dLim, d)));
+      w = wProfC > 0 ? wProfC : tipFn(STIP);
+    }
+    inner.push([p[0] + nrm[0] * w, p[1] + nrm[1] * w]);
+  }
+  // fair: 反射パディング付きガウス平滑化 (2パス)
+  function fair(pts, passes) {
+    let P = pts.map(p => [p[0], p[1]]);
+    const kern = []; let ks = 0;
+    for (let j = -4; j <= 4; j++) { const v = Math.exp(-0.5 * Math.pow(j / 2.0, 2)); kern.push(v); ks += v; }
+    for (let j = 0; j < 9; j++) kern[j] /= ks;
+    for (let pass = 0; pass < passes; pass++) {
+      const pad = [];
+      for (let i = 4; i >= 1; i--) pad.push(P[i]);
+      for (const p of P) pad.push(p);
+      for (let i = P.length - 2; i >= P.length - 5; i--) pad.push(P[i]);
+      const Q = P.map(p => [p[0], p[1]]);
+      for (let i = 0; i < P.length; i++) {
+        let sx = 0, sy = 0;
+        for (let j = -4; j <= 4; j++) { sx += kern[j + 4] * pad[i + j + 4][0]; sy += kern[j + 4] * pad[i + j + 4][1]; }
+        Q[i] = [sx, sy];
+      }
+      P = Q;
+    }
+    return P;
+  }
+  let innerF = fair(inner, 2);
+  function roundTurns(P0, threshDeg, budgetMm, maxPass) {
+    const P = P0.map(p => [p[0], p[1]]);
+    const origin = P0.map(p => [p[0], p[1]]);
+    for (let pass = 0; pass < maxPass; pass++) {
+      const seg = [], u = [];
+      for (let i = 0; i < P.length - 1; i++) {
+        const d = [P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]];
+        seg.push(d); const L = Math.max(Math.hypot(d[0], d[1]), 1e-12); u.push([d[0] / L, d[1] / L]);
+      }
+      let moved = false;
+      for (let i = 1; i < P.length - 1; i++) {
+        const ca = Math.max(-1, Math.min(1, u[i - 1][0] * u[i][0] + u[i - 1][1] * u[i][1]));
+        if (Math.acos(ca) * 180 / Math.PI <= threshDeg) continue;
+        const mid = [(P[i - 1][0] + P[i + 1][0]) / 2, (P[i - 1][1] + P[i + 1][1]) / 2];
+        const delta = [mid[0] - P[i][0], mid[1] - P[i][1]];
+        const dist = Math.hypot(delta[0], delta[1]);
+        if (dist < 1e-9) continue;
+        const used = Math.hypot(P[i][0] - origin[i][0], P[i][1] - origin[i][1]);
+        const step = Math.min(0.5 * dist, Math.max(0.0, budgetMm - used));
+        if (step <= 1e-6) continue;
+        P[i] = [P[i][0] + delta[0] * (step / dist), P[i][1] + delta[1] * (step / dist)];
+        moved = true;
+      }
+      if (!moved) break;
+    }
+    let maxMove = 0;
+    for (let i = 0; i < P.length; i++) maxMove = Math.max(maxMove, Math.hypot(P[i][0] - origin[i][0], P[i][1] - origin[i][1]));
+    return { pts: P, maxMove: maxMove };
+  }
+  const rt = roundTurns(innerF, 6.0, 0.6, 200);
+  innerF = rt.pts;
+  innerF[0] = [outer[0][0], outer[0][1]];
+  innerF[innerF.length - 1] = [outer[outer.length - 1][0], outer[outer.length - 1][1]];
+  const loop = outer.slice();
+  for (let i = innerF.length - 2; i >= 1; i--) loop.push(innerF[i]);
+  let area = 0;
+  const lp = loop.concat([loop[0]]);
+  for (let i = 0; i < lp.length - 1; i++) area += lp[i][0] * lp[i + 1][1] - lp[i + 1][0] * lp[i][1];
+  const meas = { outer_arc: Math.round(ogArclen(outer) * 100) / 100,
+    inner_arc: Math.round(ogArclen(innerF) * 100) / 100,
+    width_center: Math.round(wOf(0.0) * 100) / 100,
+    area_cm2: Math.round(Math.abs(area) / 200.0 * 10) / 10,
+    cross: ogSelfIntersects(loop).count, tip_angle_deg: prof.tip_angle_deg,
+    tip_taper_join_w: Math.round(tipFn(20.0) * 100) / 100,
+    inner_round_max_move_mm: Math.round(rt.maxMove * 1000) / 1000 };
+  const no = outer.length;
+  const widths = [];
+  for (let i = 0; i < no - 1; i++) widths.push(10.0);
+  widths.push(10.0);
+  for (let i = 0; i < loop.length - no - 1; i++) widths.push(10.0);
+  widths.push(10.0);
+  const cut = ogMiterOffset(loop, widths, 3.0);
+  return { loop: loop, outer: outer, inner: innerF, meas: meas, cut: cut,
+           cut_cross: ogSelfIntersects(cut).count };
+}
+// ---------- trim_loops (安全策つき) ----------
+function ogSegCrossPoint(P1, P2, P3, P4) {
+  const d1 = [P2[0] - P1[0], P2[1] - P1[1]], d2 = [P4[0] - P3[0], P4[1] - P3[1]];
+  const den = d1[0] * d2[1] - d1[1] * d2[0];
+  if (Math.abs(den) < 1e-12) return null;
+  const t = ((P3[0] - P1[0]) * d2[1] - (P3[1] - P1[1]) * d2[0]) / den;
+  return [P1[0] + t * d1[0], P1[1] + t * d1[1]];
+}
+function ogTrimLoops(cut, warn) {
+  const maxIter = 40, devLimit = 5.0;
+  let P = ogDropDup(cut).map(p => [p[0], p[1]]);
+  if (!P.length) return { pts: P, after: 0, maxDev: 0.0, nTrim: 0 };
+  const k = Math.floor(P.length / 2);
+  P = P.slice(k).concat(P.slice(0, k));
+  let maxDev = 0.0, nTrim = 0;
+  for (let it = 0; it < maxIter; it++) {
+    const si = ogSelfIntersects(P);
+    if (si.count === 0) break;
+    const i = si.locs[0][0], j = si.locs[0][1], n = P.length;
+    const X = ogSegCrossPoint(P[i], P[i + 1], P[j], P[(j + 1) % n]);
+    if (X === null) break;
+    const idxA = [], idxB = [];
+    for (let t = i + 1; t <= j; t++) idxA.push(t);
+    for (let t = j + 1; t < n; t++) idxB.push(t);
+    for (let t = 0; t <= i; t++) idxB.push(t);
+    function dev(idxs) { let m = 0; for (const t of idxs) m = Math.max(m, Math.hypot(P[t][0] - X[0], P[t][1] - X[1])); return m; }
+    function arcOf(idxs) {
+      const pts = [X].concat(idxs.map(t => P[t]), [X]);
+      let s = 0; for (let m = 0; m < pts.length - 1; m++) s += Math.hypot(pts[m + 1][0] - pts[m][0], pts[m + 1][1] - pts[m][1]);
+      return s;
+    }
+    const devA = dev(idxA), devB = dev(idxB);
+    let cutDev, newP;
+    if (devA < devB || (devA === devB && arcOf(idxA) <= arcOf(idxB))) {
+      cutDev = devA; newP = P.slice(0, i + 1).concat([X], P.slice(j + 1));
+    } else {
+      cutDev = devB; newP = [X].concat(idxA.map(t => P[t]));
+    }
+    if (cutDev > devLimit) {
+      if (warn) warn.push({ i: i, j: j, dev: Math.round(cutDev * 1000) / 1000 });
+      break;
+    }
+    maxDev = Math.max(maxDev, cutDev);
+    P = newP; nTrim++;
+  }
+  return { pts: P, after: ogSelfIntersects(P).count, maxDev: Math.round(maxDev * 1000) / 1000, nTrim: nTrim };
+}
+
+// ---------- セット構築 (build_v8_core と同じ) ----------
+// 入力はすべて mm。frontTarget が null の時は、その子の前身頃で作った時の
+// 前丈そのまま (個別)。cap はアーチ始まりの幅 = (ウエスト+2.0cm) x 0.6。
+// 戻り値: {back, front, facing, ni, meas...}。作れない場合は例外。
+function ogBuildOwnSet(ps, chest, neck, backLen, frontMean, frontTarget, cap, pct) {
+  const baseB = ogConstructBack(ps, chest, neck, backLen, {});
+  const baseF = ogConstructFront(ps, chest, neck, backLen, frontMean, {});
+  const phys = baseB.meas.neck_arc_back + baseF.meas.neck_arc_front;
+  const ni = ogNeckInfo(neck, phys, pct);
+  const target = ni.cut_cm * 10.0;
+  let kB = 1.0, kF = 1.0, bk = baseB, fk = baseF;
+  if (pct !== 27.4) {
+    const kb = baseB.meas.neck_arc_back, kf = baseF.meas.neck_arc_front;
+    const tB = target * kb / (kb + kf), tF = target * kf / (kb + kf);
+    kB = ogSolveNeckK(ps, 'back', chest, neck, backLen, frontMean, tB);
+    kF = ogSolveNeckK(ps, 'front', chest, neck, backLen, frontMean, tF);
+    bk = ogConstructBack(ps, chest, neck, backLen, { neckK: kB });
+    fk = ogConstructFront(ps, chest, neck, backLen, frontMean, { neckK: kF });
+  }
+  const targetFt = (frontTarget === null || frontTarget === undefined) ? fk.meas.front_len : frontTarget;
+  const sjDepth0 = fk.meas.SJ_depth, frontLen0 = fk.meas.front_len;
+  const riseCurrent = sjDepth0 - frontLen0;
+  const extraRaw = targetFt - frontLen0;
+  if (extraRaw > 40.0) throw new Error('front target invalid: extra ' + extraRaw.toFixed(1) + 'mm');
+  const extra = Math.max(0.0, extraRaw);
+  let slide = 0.0, sjBNew = null, sjFNew = null;
+  if (extra > 0.0) {
+    const Bout = bk.outline, APb = bk.meas.AP, APf = fk.meas.AP;
+    const LTarget = (targetFt + riseCurrent) - APf[1];
+    const chain = Bout.slice(202, 303);
+    const seg = [], cum = [0.0];
+    for (let i = 0; i < chain.length - 1; i++) {
+      const d = Math.hypot(chain[i + 1][0] - chain[i][0], chain[i + 1][1] - chain[i][1]);
+      seg.push(d); cum.push(cum[i] + d);
+    }
+    function pointAt(s) {
+      let lo = 0, hi = cum.length - 1;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= s) lo = m; else hi = m; }
+      let i = Math.max(0, Math.min(lo, seg.length - 1));
+      const t = seg[i] > 0 ? (s - cum[i]) / seg[i] : 0.0;
+      return [chain[i][0] + t * (chain[i + 1][0] - chain[i][0]), chain[i][1] + t * (chain[i + 1][1] - chain[i][1])];
+    }
+    function LAt(s) { const p = pointAt(s); return Math.hypot(p[0] - APb[0], p[1] - APb[1]); }
+    if (LAt(cum[cum.length - 1]) < LTarget) throw new Error('front target invalid: slide unreachable');
+    let lo = 0.0, hi = cum[cum.length - 1];
+    for (let i = 0; i < 50; i++) { const mid = (lo + hi) / 2; if (LAt(mid) < LTarget) lo = mid; else hi = mid; }
+    slide = (lo + hi) / 2;
+    sjBNew = pointAt(slide);
+    sjFNew = [APf[0], targetFt + riseCurrent];
+  }
+  const HC0 = bk.outline[302];
+  const hcNew = [cap / 2.0, HC0[1]];
+  const b8 = ogConstructBack(ps, chest, neck, backLen, { neckK: kB, sjOverride: sjBNew, hcOverride: hcNew });
+  const B = b8.outline;
+  const sjB = B[202], apB = B[201], freeNext = B[203];
+  let fd = [freeNext[0] - sjB[0], freeNext[1] - sjB[1]];
+  const fdL = Math.hypot(fd[0], fd[1]); fd = [fd[0] / fdL, fd[1] / fdL];
+  let ub = [sjB[0] - apB[0], sjB[1] - apB[1]];
+  const ubL = Math.hypot(ub[0], ub[1]); ub = [ub[0] / ubL, ub[1] / ubL];
+  const fk8 = ogConstructFront(ps, chest, neck, backLen, frontMean, { neckK: kF, sjOverride: sjFNew });
+  const F0 = fk8.outline, sjF = F0[202], apF = F0[201];
+  let uf = [sjF[0] - apF[0], sjF[1] - apF[1]];
+  const ufL = Math.hypot(uf[0], uf[1]); uf = [uf[0] / ufL, uf[1] / ufL];
+  const th = Math.atan2(ub[1], ub[0]) - Math.atan2(uf[1], uf[0]);
+  const c = Math.cos(-th), s = Math.sin(-th);
+  const rfd = [c * fd[0] - s * fd[1], s * fd[0] + c * fd[1]];
+  const dot = rfd[0] * uf[0] + rfd[1] * uf[1];
+  const aFront = [2 * dot * uf[0] - rfd[0], 2 * dot * uf[1] - rfd[1]];
+  const t0 = [-aFront[0], -aFront[1]];
+  const f8 = ogConstructFront(ps, chest, neck, backLen, frontMean,
+    { neckK: kF, frontTarget: targetFt, sjTangent: t0, sjOverride: sjFNew });
+  if (b8.cross > 0 || f8.cross > 0) throw new Error('sew crossings: back ' + b8.cross + ' front ' + f8.cross);
+  const cutB = ogTrimLoops(ogCutOf(b8, OG_RULE_BACK));
+  const cutF = ogTrimLoops(ogCutOf(f8, OG_RULE_FRONT));
+  if (cutB.after > 0 || cutF.after > 0) throw new Error('cut crossings after trim');
+  const facing = ogBuildFacing(b8.outline, ps);
+  if (facing.meas.cross > 0) throw new Error('facing sew crossings');
+  const facingCut = ogTrimLoops(facing.cut);
+  if (facingCut.after > 0) throw new Error('facing cut crossings after trim');
+  const armArc = f8.meas.armhole_arc_front + b8.meas.armhole_arc_back;
+  return { back: b8, front: f8, cut_back: cutB.pts, cut_front: cutF.pts,
+    facing: facing, facing_cut: facingCut.pts, ni: ni,
+    bind: { arc_mm: armArc, fin_cm: Math.round(armArc * 0.95 / 10 * 10) / 10,
+            cut_cm: Math.round((armArc * 0.95 + 20.0) / 10 * 10) / 10 },
+    target_mm: target, slide_mm: slide, extra_mm: extra, k_back: kB, k_front: kF };
+}
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { ogSetParams, ogBuildOwnSet, ogChestRule, ogConstructBack, ogConstructFront, ogBuildFacing };
+}
+
+        ogSetParams({"PB": {"37": {"size": "37", "note_cm": {"着丈": 26.0, "胸囲": 37.0, "首周り": 23.0, "前丈": 17.5, "前足間巾": 6.5}, "landmarks_local_mm": {"NC_idx0": [0.0, 0.0], "NP_idx20": [63.60000000000002, -34.190000000000055], "ST_idx21": [90.58000000000004, -6.010000000000218], "AP_idx45": [126.5, 54.13999999999987], "SJ_idx46": [119.0, 123.13999999999987], "HC_idx61": [90.36000000000001, 201.72999999999956], "HM_idx90": [8.139999999999986, 263.4599999999996], "HM_idx91": [-0.03999999999996362, 263.6899999999996]}, "abs_mm": {"back_width": 253.0, "front_width": 116.99999999999997, "chest_sum": 370.0, "back_len_idx0_90": 263.4599999999996, "neck_arc_back": 149.86333788030302, "neck_arc_front": 119.71388838502094, "neck_arc_total": 269.57722626532393, "shoulder_len": 39.013238778650404, "shoulder_angle_deg": 46.246267074336366, "armhole_arc_back": 83.36006507016523, "armhole_arc_front": 136.9241243033117, "armhole_arc_total": 220.28418937347692, "side_seam_seg": 69.40641180755564, "side_free_arc_46_61": 85.2477966718001, "hem_arc_half_61_91": 119.74970789397565, "hem_arc_full": 239.34902228328286, "perimeter": 943.3341566886243}, "ratios": {"back_width/chest": 0.6837837837837838, "neck_halfwidth/neck": 0.2765217391304349, "neck_rise/neck": 0.14865217391304372, "neck_arc_back/neck": 0.651579729914361, "neck_arc_total/neck": 1.1720748968057562, "shoulder_len/neck": 0.16962277729848002, "shoulder_angle_deg": 46.246267074336366, "armhole_back/total": 0.378420554408623, "armhole_arc_back/chest": 0.22529747316260873, "armhole_depth_ST_to_AP/back_len": 0.22830790252789868, "AP_depth_from_NC/back_len": 0.20549609048811948, "AP_x/halfwidth": 1.0, "side_seam/back_len": 0.26344193352902057, "SJ_depth_from_NC/back_len": 0.4673954300463071, "side_free/back_len": 0.3235701687990596, "HC_x/halfwidth": 0.7143083003952571, "HC_depth/back_len": 0.7656949821604794, "hem_sag(HM91-HC)/back_width": 0.24490118577075112, "hem_arc_full/back_width": 0.9460435663370864}, "profiles": {"neck_half": {"arc_over_chord": 1.0377276449942732, "arc_mm": 74.93166894015151, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.046383312262826784, 0.09383904327132024, 0.1422976403934998, 0.19168178881756495, 0.24184798659572532, 0.29259561348969193, 0.3438485425741117, 0.3954615218585552, 0.44727232657913624, 0.4991454346300033, 0.5509449755704131, 0.6025416606884184, 0.653826015065444, 0.7045182634774406, 0.7546083103437019, 0.804149117334833, 0.8527267274126312, 0.9002961958783032, 0.9484065837295769, 1.0], "v": [0.0, 0.023240483410634307, 0.04419116203326377, 0.06271260576206902, 0.07859652016720672, 0.09181824805442919, 0.10257509678763947, 0.11061507150589206, 0.11585176256009401, 0.11842305045713097, 0.11835229477507271, 0.11563479146423557, 0.1102674800213119, 0.10238638497715434, 0.0913376959112285, 0.07792133401172902, 0.06256058830105306, 0.044328406256854386, 0.02367644688339811, 0.005506002225774463, 0.0]}, "armhole": {"arc_over_chord": 1.189854537648184, "arc_mm": 83.36006507016522, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.031485556858809355, 0.06810725169220949, 0.11064149268896008, 0.15769217598045193, 0.20866734173770293, 0.26288267617753874, 0.3194016524205579, 0.37748084584256253, 0.4365025792780793, 0.49592231364030215, 0.5552300445359163, 0.6139541851986687, 0.6716193458042644, 0.7276974803010754, 0.7817090451216798, 0.8330359525123474, 0.8809057901888211, 0.9246191048917923, 0.9635858592427723, 1.0000000000000002], "v": [0.0, 0.05042955630980085, 0.09725633620669111, 0.13879328559956766, 0.1751031231771168, 0.20569632595523907, 0.2301104194082442, 0.24854139347669696, 0.2611888630911869, 0.26820027240880207, 0.2697627630965105, 0.2658928360244601, 0.2566734106773768, 0.24223479342116655, 0.22251115938127805, 0.19765325875159023, 0.16762640457348119, 0.13232973882575197, 0.09199705509162052, 0.04704673107472756, 0.0]}, "side_free": {"arc_over_chord": 1.019150847682743, "arc_mm": 85.2477966718001, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.04238901668715216, 0.0900737162401514, 0.13956844186555367, 0.1898056530563353, 0.24045183486533514, 0.2913117349728158, 0.3422564782890009, 0.39319430017498314, 0.4440640248278017, 0.49483693378028715, 0.5455013860028346, 0.5960600891615028, 0.6465420233603097, 0.697029741088761, 0.7475247842406342, 0.7980198273925074, 0.8485148705443806, 0.8990099136962537, 0.9495049568481269, 1.0], "v": [0.0, 0.028281484934979492, 0.045437547158420064, 0.05752302682222267, 0.0660203671502912, 0.071567563406092, 0.07456241117870759, 0.07522768193568648, 0.07399771753867646, 0.07107059239348962, 0.0667575374610992, 0.061310030977194514, 0.054946960904909324, 0.04800305420072114, 0.04109966843148034, 0.0342497236929003, 0.027399778954320247, 0.02054983421574019, 0.013699889477160145, 0.00684994473858009, 4.247325208020712e-17]}, "hem_half": {"arc_over_chord": 1.0926504137226218, "arc_mm": 119.74970789397565, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.04198473445763326, 0.08544415483182838, 0.13050585885691462, 0.17771449561027036, 0.22700540547859802, 0.27843277507194575, 0.3314888545266659, 0.385526425000603, 0.4400580991218515, 0.4946548002383912, 0.5489632973248206, 0.6027680891460993, 0.65588796045523, 0.7081849757189986, 0.7595728026276005, 0.8099085086788849, 0.8590916472109326, 0.9071375550836872, 0.9540860397293444, 1.0], "v": [0.0, -0.0349508537719962, -0.06803977867419117, -0.09890420271958945, -0.1263511165512057, -0.14985534138658885, -0.16821598954532105, -0.18114096489312617, -0.18902950175072067, -0.1919986263327292, -0.19058499960876046, -0.18482988157560395, -0.17544950188941114, -0.16275498959357304, -0.1470007056287058, -0.1284711658798613, -0.10723372222862937, -0.08346572607170182, -0.05750468374765616, -0.02960777885598996, -6.483312801758699e-17]}}}, "42": {"size": "42", "note_cm": {"着丈": 30.0, "胸囲": 42.0, "首周り": 24.0, "前丈": 20.0, "前足間巾": 7.0}, "landmarks_local_mm": {"NC_idx0": [0.0, 0.0], "NP_idx20": [64.60000000000002, -32.61999999999989], "ST_idx21": [95.58000000000004, 0.5599999999999454], "AP_idx45": [143.5, 63.710000000000036], "SJ_idx46": [135.0, 141.71000000000004], "HC_idx61": [102.64000000000004, 231.8800000000001], "HM_idx90": [9.360000000000014, 302.75], "HM_idx91": [-0.049999999999954525, 303.00999999999976]}, "abs_mm": {"back_width": 287.0, "front_width": 132.99999999999997, "chest_sum": 420.0, "back_len_idx0_90": 302.75, "neck_arc_back": 149.68311078144487, "neck_arc_front": 137.35457917000642, "neck_arc_total": 287.0376899514513, "shoulder_len": 45.39463404412454, "shoulder_angle_deg": 46.96386141185671, "armhole_arc_back": 94.32192043188658, "armhole_arc_front": 153.3316294756982, "armhole_arc_total": 247.6535499075848, "side_seam_seg": 78.46177413237608, "side_free_arc_46_61": 97.51556814226582, "hem_arc_half_61_91": 137.11618357252752, "hem_arc_full": 274.0439293980799, "perimeter": 1055.2137127725568}, "ratios": {"back_width/chest": 0.6833333333333333, "neck_halfwidth/neck": 0.2691666666666668, "neck_rise/neck": 0.1359166666666662, "neck_arc_back/neck": 0.6236796282560203, "neck_arc_total/neck": 1.1959903747977136, "shoulder_len/neck": 0.18914430851718558, "shoulder_angle_deg": 46.96386141185671, "armhole_back/total": 0.3808623799944885, "armhole_arc_back/chest": 0.2245760010283014, "armhole_depth_ST_to_AP/back_len": 0.20858794384805976, "AP_depth_from_NC/back_len": 0.21043765483071852, "AP_x/halfwidth": 1.0, "side_seam/back_len": 0.2591635809492191, "SJ_depth_from_NC/back_len": 0.4680759702725022, "side_free/back_len": 0.32209931673745934, "HC_x/halfwidth": 0.7152613240418122, "HC_depth/back_len": 0.7659124690338567, "hem_sag(HM91-HC)/back_width": 0.2478397212543542, "hem_arc_full/back_width": 0.9548568968574213}, "profiles": {"neck_half": {"arc_over_chord": 1.034170662157421, "arc_mm": 74.84155539072243, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.046794761985744046, 0.09453570833629865, 0.1431444237575, 0.19258267891844047, 0.24271189125831816, 0.29336959836548654, 0.3444820564382743, 0.395930224949514, 0.447561559997199, 0.49925827790529625, 0.5508978417301494, 0.6023686542664838, 0.6535320661232412, 0.7041732440501322, 0.7543017847545542, 0.8039319575921151, 0.8526128080885585, 0.9003723513597144, 0.9487037947959661, 1.0000000000000002], "v": [0.0, 0.021985865185493492, 0.04182899729991189, 0.05943648857971323, 0.0745621299857506, 0.08721036875759876, 0.09754058582226649, 0.10533190959218001, 0.11045796475531326, 0.11310761770829184, 0.11322239380465629, 0.11077329142799631, 0.10590893070521538, 0.09842042729374441, 0.08800473328927254, 0.07542418290441823, 0.06097622506600592, 0.04354214375637748, 0.023786632278003768, 0.006517033668274434, 0.0]}, "armhole": {"arc_over_chord": 1.1898328240636655, "arc_mm": 94.32192043188658, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.031513324636791504, 0.06809647851120318, 0.11065846882436368, 0.15770878538697083, 0.20870277940260906, 0.26287686287286166, 0.31941522708591097, 0.3775034914895976, 0.43651982977635806, 0.49593525818281725, 0.5552466661401952, 0.6139665886194421, 0.6716219864033374, 0.7277359838000523, 0.7817568527986242, 0.8330504135326755, 0.8809589564446677, 0.9245832219206962, 0.9636529377560056, 1.0], "v": [0.0, 0.05041403259721314, 0.09726927803233673, 0.13878252014551062, 0.17508421032837254, 0.2056553916444539, 0.2301543949829474, 0.24852144672347665, 0.26113161778218863, 0.2681853685428057, 0.26972614605457784, 0.26586039691805763, 0.2566438461259212, 0.24216626740314073, 0.22253889904256233, 0.1977088051580061, 0.16762775745280947, 0.13238433363082308, 0.09195563994127776, 0.04709720203238699, 0.0]}, "side_free": {"arc_over_chord": 1.0178990197785085, "arc_mm": 97.51556814226582, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.04548161840832035, 0.0929484043031168, 0.14183414366325825, 0.19164936588094061, 0.24205263667547633, 0.2927666887709263, 0.3436274156017485, 0.3945117372127007, 0.4453410000602606, 0.49607159479595075, 0.5466678667839454, 0.5971648090352187, 0.6475543078271617, 0.6979149770700457, 0.7482624808917047, 0.7986099847133638, 0.8489574885350228, 0.8993049923566818, 0.9496524961783409, 0.9999999999999999], "v": [0.0, 0.022841156343868768, 0.0411104862334033, 0.05523110258507631, 0.06559708252620347, 0.07256428440758031, 0.07668924620693496, 0.07820432384622931, 0.07758437129836783, 0.07507942548878331, 0.07102139727293556, 0.065529489347877, 0.05917694187173039, 0.05202277972695189, 0.04466873877056903, 0.0372239489754742, 0.029779159180379353, 0.02233436938528451, 0.014889579590189675, 0.0074447897950948305, 0.0]}, "hem_half": {"arc_over_chord": 1.097642271826196, "arc_mm": 137.11618357252752, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.041565718696019, 0.08463279537302308, 0.12938946505854979, 0.17629549299965022, 0.2254723886364659, 0.2769142931040146, 0.330126407300707, 0.3843876293890336, 0.43917294699651677, 0.49401009246606264, 0.5485199737758217, 0.6024827812594701, 0.6557073517804141, 0.7080700623907811, 0.7595080596385885, 0.8098660396766908, 0.8590249310067813, 0.9070675724694565, 0.9540380343402068, 0.9999999999999998], "v": [0.0, -0.03583183748701637, -0.06983386494439751, -0.10156954379693557, -0.13001458505752475, -0.1543201026393442, -0.17337247430452032, -0.18669303907409376, -0.19476515566092406, -0.19764050904082453, -0.1959692373970086, -0.18975704029530463, -0.17985316744890237, -0.16654241551912563, -0.15015383688980044, -0.13103990693584622, -0.1092197273139567, -0.08483236353690296, -0.05834037410761826, -0.029992400786489654, 5.688035667188605e-17]}}}, "48": {"size": "48", "note_cm": {"着丈": 36.0, "胸囲": 48.0, "首周り": 27.5, "前丈": 22.5, "前足間巾": 9.0}, "landmarks_local_mm": {"NC_idx0": [0.0, 0.0], "NP_idx20": [72.60000000000002, -36.54999999999973], "ST_idx21": [109.58000000000004, 4.630000000000109], "AP_idx45": [163.5, 73.7800000000002], "SJ_idx46": [154.0, 163.7800000000002], "HC_idx61": [111.5, 281.94000000000005], "HM_idx90": [9.680000000000064, 363.9000000000001], "HM_idx91": [-0.03999999999996362, 364.2000000000003]}, "abs_mm": {"back_width": 327.0, "front_width": 156.99999999999997, "chest_sum": 484.0, "back_len_idx0_90": 363.9000000000001, "neck_arc_back": 168.0957979746467, "neck_arc_front": 162.45184332826304, "neck_arc_total": 330.5476413029097, "shoulder_len": 55.34720227798319, "shoulder_angle_deg": 48.0758834728768, "armhole_arc_back": 104.33373369909029, "armhole_arc_front": 167.24826014718252, "armhole_arc_total": 271.5819938462728, "side_seam_seg": 90.5, "side_free_arc_46_61": 128.03420497775883, "hem_arc_half_61_91": 151.69534717056257, "hem_arc_full": 303.2736169511832, "perimeter": 1227.8666076386135}, "ratios": {"back_width/chest": 0.6756198347107438, "neck_halfwidth/neck": 0.26400000000000007, "neck_rise/neck": 0.13290909090908992, "neck_arc_back/neck": 0.6112574471805334, "neck_arc_total/neck": 1.2019914229196718, "shoulder_len/neck": 0.20126255373812071, "shoulder_angle_deg": 48.0758834728768, "armhole_back/total": 0.3841702913417291, "armhole_arc_back/chest": 0.2155655654939882, "armhole_depth_ST_to_AP/back_len": 0.19002473206925, "AP_depth_from_NC/back_len": 0.20274800769442206, "AP_x/halfwidth": 1.0, "side_seam/back_len": 0.2486946963451497, "SJ_depth_from_NC/back_len": 0.45006870019236095, "side_free/back_len": 0.35183898042802636, "HC_x/halfwidth": 0.6819571865443425, "HC_depth/back_len": 0.7747732893652102, "hem_sag(HM91-HC)/back_width": 0.2515596330275236, "hem_arc_full/back_width": 0.9274422536733432}, "profiles": {"neck_half": {"arc_over_chord": 1.0340363374765722, "arc_mm": 84.04789898732334, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.0467746198229682, 0.09451868877990031, 0.1431412527026505, 0.19256626598856308, 0.24270861410779504, 0.29336473137172936, 0.34446467559149124, 0.39591163233744153, 0.44753772608344644, 0.49922743525449187, 0.5508595204049249, 0.6023258904832937, 0.6534938129394552, 0.7041486655641905, 0.754267934840179, 0.8038781216031828, 0.8525822487613768, 0.9003769068325386, 0.9487315983193064, 1.0000000000000002], "v": [0.0, 0.022011524822323165, 0.041830135858368124, 0.05937758065819199, 0.0745232861046398, 0.08708779323546137, 0.09740082051819338, 0.10522875549496064, 0.11030009025400841, 0.1129264690384764, 0.11303008371362017, 0.11055524897290761, 0.10570945459779471, 0.09829854510063114, 0.08798287395746808, 0.07540463308926917, 0.06090678375290815, 0.04355783952527886, 0.023904686772096003, 0.00668048330302083, -8.741765314285539e-17]}, "armhole": {"arc_over_chord": 1.1898365571618348, "arc_mm": 104.33373369909026, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.03151103682880454, 0.06806878036868794, 0.1106329778517471, 0.15769886471146494, 0.20866557452467072, 0.2628906290389251, 0.31941630973746443, 0.3774941214354404, 0.4365107744324066, 0.49592662466922566, 0.5552375698804928, 0.6139642263722085, 0.6716088573272272, 0.7277181667267995, 0.7817031653406404, 0.8330587581747975, 0.8809639880214607, 0.9245692389165853, 0.9635908518139374, 1.0000000000000002], "v": [0.0, 0.050418164112801714, 0.09729158040221093, 0.1387954491425826, 0.17508389324924872, 0.20570106195140125, 0.23008921945867836, 0.24849738878757455, 0.2611521567959418, 0.2681979807848055, 0.269748588094274, 0.265869206022259, 0.2566877549529622, 0.2421786716703053, 0.22253219591700382, 0.19762716831379398, 0.16764715785972084, 0.13240028421833544, 0.09195049888165618, 0.04704945812931473, 0.0]}, "side_free": {"arc_over_chord": 1.019617341306798, "arc_mm": 128.03420497775883, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.04546995606238125, 0.09261137221695678, 0.141269608834451, 0.19098388858658424, 0.24138067095750843, 0.2921487706299205, 0.3430896580582839, 0.394058872577619, 0.44496074861999574, 0.4957471246756705, 0.5463854393438782, 0.5969061716987583, 0.6472945656495109, 0.6976794455166636, 0.7480662045972196, 0.7984529636777757, 0.8488397227583319, 0.8992264818388879, 0.949613240919444, 1.0], "v": [0.0, 0.023054975654269897, 0.04241784510245846, 0.05759541172078912, 0.06882814390490388, 0.07642874978372816, 0.0809120890094492, 0.08258060978199182, 0.08195892898683031, 0.07922420851797923, 0.07480338965502277, 0.06891571929869984, 0.062081656886017675, 0.054334752360295856, 0.04656220977688699, 0.03880184148073917, 0.031041473184591325, 0.023281104888443486, 0.015520736592295664, 0.007760368296147825, 0.0]}, "hem_half": {"arc_over_chord": 1.0945423056838115, "arc_mm": 151.69534717056257, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.04254134867414226, 0.0865826461513496, 0.13212184238914154, 0.1795233524422844, 0.2288462017772412, 0.2799627361768232, 0.33284976981219944, 0.3868336721355255, 0.4413959793957565, 0.49610116403821647, 0.5505970926329609, 0.6045484667054406, 0.657841893152091, 0.7102533329638059, 0.7616506643500565, 0.8118995478430023, 0.8609067369951131, 0.9086080987463347, 0.9549742064545291, 1.0], "v": [0.0, -0.03442705877800305, -0.06690296434828008, -0.09723392647258994, -0.12454087581389413, -0.14819166504814293, -0.1676399202069458, -0.18161149000671942, -0.19043512074981891, -0.19443015045298773, -0.19363914109751015, -0.18877565162788032, -0.17967767523576852, -0.16731559602239582, -0.15161887597372958, -0.1328619507266926, -0.11122353538557625, -0.0869137596450226, -0.06014015157658502, -0.031108440380862808, 0.0]}}}}, "PF": {"37": {"size": "37", "note_cm": {"着丈": 26.0, "胸囲": 37.0, "首周り": 23.0, "前丈": 17.5, "前足間巾": 6.5}, "landmarks_local_mm": {"NCf_idx67": [0.0, 0.0], "NPf_idx60": [43.83000000000004, -12.559999999999945], "STf_idx59": [57.700000000000045, 23.88000000000011], "APf_idx15": [58.5, 132.6199999999999], "SJf_idx14": [51.94, 201.6199999999999], "HMf_idx0": [0.0, 176.69000000000005]}, "abs_mm": {"front_width": 116.99999999999997, "back_width": 253.0, "chest_sum": 370.0, "front_len_pattern": 176.69000000000005, "neck_arc_front": 92.21738403093488, "shoulder_len_front": 38.990389841600766, "shoulder_angle_front_deg": 69.16188976285214, "armhole_arc_front": 136.9241243033117, "side_seam_front": 69.31113619036987, "hem_arc_half": 59.85694419251049}, "ratios": {"front_width/chest": 0.31621621621621615, "neck_halfwidth_f/neck": 0.19056521739130453, "neck_rise_f/neck": 0.054608695652173675, "neck_arc_front/neck": 0.40094514796058645, "shoulder_len_f/neck": 0.16952343409391638, "shoulder_angle_f_deg": 69.16188976285214, "armhole_arc_f/chest": 0.3700652008197613, "APf_x/halffrontwidth": 1.0000000000000002, "APf_depth_from_NCf/front_len": 0.7505801120606704, "seam_dy/back_len_ref": 0.2616709014372942, "seam_dx/back_len_ref": -0.024877697296067397, "seam_len/front_len": 0.3922753760279011, "SJf_depth_from_NCf/front_len": 1.141094572414963, "hem_sag(SJ-HM)/front_width": 0.21307692307692172}, "seam_vector_mm": {"dx": -6.560000000000002, "dy": 69.0}, "profiles": {"neck_half_f": {"arc_over_chord": 1.0112862403086438, "arc_mm": 46.10869201546748, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.04899950473478476, 0.09799900946956952, 0.14763081135499154, 0.1972946589644866, 0.24739440624544945, 0.29752869353782163, 0.34793485371995636, 0.3983696586045093, 0.44891854659064423, 0.4994824938912713, 0.5499935148213126, 0.6003890338054825, 0.6507845527896522, 0.7011800717738219, 0.7510659943574151, 0.8008527954859321, 0.8506395966144491, 0.9004263977429661, 0.950213198871483, 1.0], "v": [0.0, 0.012481914329932927, 0.024963828659865853, 0.034607761124882994, 0.04410786060935321, 0.050902713105433484, 0.0574832060413671, 0.061382356867472565, 0.06499899976538935, 0.06559039147646575, 0.06578244087997434, 0.06461693643172418, 0.0604888235565514, 0.05636071068137863, 0.052232597806205844, 0.044165620957787775, 0.03533249676623021, 0.02649937257467265, 0.017666248383115105, 0.008833124191557545, 0.0]}, "armhole_f": {"arc_over_chord": 1.2591541191423774, "arc_mm": 136.9241243033117, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.01725178809255514, 0.05271710951844881, 0.09667325006260677, 0.14710276778099715, 0.20202520823434617, 0.26006137854517963, 0.3201992505168025, 0.38176538769410784, 0.44422954623188915, 0.5071287293238613, 0.5699535507040291, 0.6325947849508684, 0.6943728971891935, 0.7547186840584009, 0.8127866376897084, 0.8675856591417831, 0.9173934616909021, 0.9602364723986343, 0.9936676434388295, 0.9999999999999999], "v": [0.0, 0.059900699105600294, 0.1117793263514499, 0.1567429649878347, 0.19434127644321203, 0.22503070916099785, 0.24935036317821868, 0.26788609029059657, 0.2809362393942863, 0.2888039987671932, 0.2909708098223323, 0.28899725294067524, 0.28297654262856375, 0.27084651428350504, 0.25299216945857017, 0.22875331012669364, 0.1978722742232538, 0.15947956890453535, 0.11347779066949036, 0.06025983600925778, -1.0209609896987771e-18]}, "hem_f": {"arc_over_chord": 1.038946894545343, "arc_mm": 59.85694419251049, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.045719901079655866, 0.09297504048465358, 0.1414435764423832, 0.19081118490554705, 0.24117467771555715, 0.2920523054782888, 0.34333601088683124, 0.39498306684398543, 0.446857571261832, 0.49877402107563823, 0.5506939390487142, 0.6023955410993792, 0.6538821387343162, 0.7051033862560756, 0.7557321635492653, 0.8059274128979314, 0.8556251856727121, 0.9043542716959149, 0.9524796964314574, 0.9999999999999999], "v": [0.0, 0.024662061338825966, 0.046077830912601196, 0.06468758034533878, 0.08085439384835415, 0.09357578027119277, 0.10391087968671332, 0.1120455310173999, 0.11762300671632568, 0.12003297626170724, 0.12044990417418003, 0.11876208253591235, 0.11379458058086596, 0.10710910131556708, 0.09845402034955651, 0.08686438108566223, 0.07358917387399555, 0.05846773196391999, 0.04048089319328817, 0.020984455507996408, -6.166503976426486e-17]}}, "shared_rules": {"shoulder_len/neck (pooled)": 0.1695731056961982, "seam_dx/back_len (pooled)": -0.026660093291364904, "seam_dy/back_len (pooled)": 0.2616709014372942, "back_len_ref_mm": 263.6899999999996}, "oem_pairs": {"shoulder": {"front": 38.990389841600766, "back": 39.013238778650404, "diff_front_minus_back": -0.02284893704963764}, "side": {"front": 69.31113619036987, "back": 69.40641180755564, "diff_front_minus_back": -0.09527561718577715}}, "back_ref": {"back_len_mm": 263.6899999999996, "shoulder_len_back": 39.013238778650404, "side_seam_back": 69.40641180755564, "seam_vector_mm": {"dx": -7.5, "dy": 69.0}}}, "42": {"size": "42", "note_cm": {"着丈": 30.0, "胸囲": 42.0, "首周り": 24.0, "前丈": 20.0, "前足間巾": 7.0}, "landmarks_local_mm": {"NCf_idx67": [0.0, 0.0], "NPf_idx60": [48.83000000000004, -13.579999999999927], "STf_idx59": [63.700000000000045, 29.860000000000127], "APf_idx15": [66.5, 151.5999999999999], "SJf_idx14": [59.44, 229.5999999999999], "HMf_idx0": [0.0, 200.75999999999976]}, "abs_mm": {"front_width": 132.99999999999997, "back_width": 287.0, "chest_sum": 420.0, "front_len_pattern": 200.75999999999976, "neck_arc_front": 102.45212865393337, "shoulder_len_front": 45.91460007448617, "shoulder_angle_front_deg": 71.10334850453697, "armhole_arc_front": 153.33162947569824, "side_seam_front": 78.31885852079306, "hem_arc_half": 68.67728958500322}, "ratios": {"front_width/chest": 0.3166666666666666, "neck_halfwidth_f/neck": 0.2034583333333335, "neck_rise_f/neck": 0.05658333333333303, "neck_arc_front/neck": 0.42688386939138906, "shoulder_len_f/neck": 0.19131083364369236, "shoulder_angle_f_deg": 71.10334850453697, "armhole_arc_f/chest": 0.36507530827547197, "APf_x/halffrontwidth": 1.0000000000000002, "APf_depth_from_NCf/front_len": 0.7551305040844795, "seam_dy/back_len_ref": 0.25741724695554624, "seam_dx/back_len_ref": -0.023299561070591755, "seam_len/front_len": 0.3901118675074375, "SJf_depth_from_NCf/front_len": 1.1436541143654124, "hem_sag(SJ-HM)/front_width": 0.21684210526315903}, "seam_vector_mm": {"dx": -7.060000000000002, "dy": 78.0}, "profiles": {"neck_half_f": {"arc_over_chord": 1.0107006290670364, "arc_mm": 51.22552754347586, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.04907783394566603, 0.09815566789133207, 0.14780262452579845, 0.197477529123056, 0.24756475647334075, 0.29768820092008497, 0.3480726946096906, 0.39848636104243584, 0.4490056033084592, 0.4995399336482324, 0.5500255798080722, 0.6004004794284497, 0.6507753790488271, 0.7011502786692047, 0.7510413838104265, 0.8008331070483413, 0.850624830286256, 0.9004165535241706, 0.9502082767620854, 1.0], "v": [0.0, 0.012048054581254563, 0.024096109162509125, 0.03350952118926995, 0.042793553569901714, 0.04946006083366362, 0.055896653160773246, 0.0596920464998785, 0.06319228089190838, 0.06386286929003374, 0.06412906677675194, 0.0630864770967195, 0.05906666463490569, 0.05504685217309189, 0.051027039711278074, 0.04317803289583855, 0.03454242631667083, 0.025906819737503115, 0.01727121315833542, 0.008635606579167704, 0.0]}, "armhole_f": {"arc_over_chord": 1.2591678160193835, "arc_mm": 153.33162947569824, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.01727289644959165, 0.05269166265562398, 0.09665266872116253, 0.1470802902917052, 0.20197906795368406, 0.2600364863178502, 0.3201797880177656, 0.3817458346666623, 0.4442051373300129, 0.5071060248739031, 0.5699352065145618, 0.6325807390871201, 0.6943546541855643, 0.754693834968185, 0.812774914404592, 0.8675551346197224, 0.9174081083488741, 0.9602137904797085, 0.9936650704753549, 1.0], "v": [0.0, 0.0598767187016082, 0.11178844308073814, 0.1567461702696077, 0.19434669236616253, 0.22508141037281235, 0.24935905393325544, 0.26788886882400287, 0.28092878757698897, 0.2888404551038456, 0.29094403184956497, 0.2889676819135978, 0.28299273756943283, 0.2708378050045114, 0.2529737867643466, 0.22876857455793786, 0.19784846915610277, 0.15951339135748185, 0.11347978336333944, 0.06027737001343948, 0.0]}, "hem_f": {"arc_over_chord": 1.0395084583950311, "arc_mm": 68.67728958500324, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.04576701041946094, 0.09302587866234632, 0.1414657664816015, 0.19080809686464906, 0.2411587657954277, 0.29202657643474605, 0.343312696815649, 0.3949940424108553, 0.4468909920111431, 0.49883083344750784, 0.5507763773094413, 0.6025078108787785, 0.6540214105881339, 0.7052636052687393, 0.7558888714455811, 0.8060861045313453, 0.8557862666805582, 0.9044785061296678, 0.9525470754306686, 1.0000000000000002], "v": [0.0, 0.024633825219644426, 0.046121131813898916, 0.0648837847523332, 0.08121715611458467, 0.09410272834340185, 0.10462699463684222, 0.11290553283820376, 0.11842668354760276, 0.12098660269618587, 0.12149414348740677, 0.11973202528053596, 0.11478808530037682, 0.10809695205366188, 0.09939740769766472, 0.0876706841816115, 0.07428924490635772, 0.05907942998213921, 0.040914155514698944, 0.021205295034598268, 0.0]}}, "shared_rules": {"shoulder_len/neck (pooled)": 0.19022757108043897, "seam_dx/back_len (pooled)": -0.02567572027325833, "seam_dy/back_len (pooled)": 0.25741724695554624, "back_len_ref_mm": 303.00999999999976}, "oem_pairs": {"shoulder": {"front": 45.91460007448617, "back": 45.39463404412454, "diff_front_minus_back": 0.5199660303616298}, "side": {"front": 78.31885852079306, "back": 78.46177413237608, "diff_front_minus_back": -0.14291561158302102}}, "back_ref": {"back_len_mm": 303.00999999999976, "shoulder_len_back": 45.39463404412454, "side_seam_back": 78.46177413237608, "seam_vector_mm": {"dx": -8.5, "dy": 78.0}}}, "48": {"size": "48", "note_cm": {"着丈": 36.0, "胸囲": 48.0, "首周り": 27.5, "前丈": 22.5, "前足間巾": 9.0}, "landmarks_local_mm": {"NCf_idx67": [0.0, 0.0], "NPf_idx60": [55.83000000000004, -14.679999999999836], "STf_idx59": [73.70000000000005, 37.76000000000022], "APf_idx15": [78.5, 170.5], "SJf_idx14": [69.44, 260.5], "HMf_idx0": [0.0, 225.0999999999999]}, "abs_mm": {"front_width": 156.99999999999997, "back_width": 327.0, "chest_sum": 484.0, "front_len_pattern": 225.0999999999999, "neck_arc_front": 116.58108980532636, "shoulder_len_front": 55.40117778531433, "shoulder_angle_front_deg": 71.18240910040507, "armhole_arc_front": 167.2482601471825, "side_seam_front": 90.45487051563337, "hem_arc_half": 81.22592166413153}, "ratios": {"front_width/chest": 0.3243801652892561, "neck_halfwidth_f/neck": 0.20301818181818196, "neck_rise_f/neck": 0.053381818181817586, "neck_arc_front/neck": 0.4239312356557322, "shoulder_len_f/neck": 0.20145882831023393, "shoulder_angle_f_deg": 71.18240910040507, "armhole_arc_f/chest": 0.34555425650244315, "APf_x/halffrontwidth": 1.0000000000000002, "APf_depth_from_NCf/front_len": 0.7574411372723238, "seam_dy/back_len_ref": 0.24711696869851713, "seam_dx/back_len_ref": -0.02487644151565073, "seam_len/front_len": 0.4018430498251151, "SJf_depth_from_NCf/front_len": 1.1572634384717908, "hem_sag(SJ-HM)/front_width": 0.22547770700637004}, "seam_vector_mm": {"dx": -9.060000000000002, "dy": 90.0}, "profiles": {"neck_half_f": {"arc_over_chord": 1.0097500407325704, "arc_mm": 58.29058199600543, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.04915319066418644, 0.09830638132837288, 0.14799622409713872, 0.19771787420223186, 0.2478003583738893, 0.29791882728012914, 0.34826600699243887, 0.39864236719653845, 0.44911383770894053, 0.49960078405646785, 0.5500476649233259, 0.6003969789881064, 0.6507462930528869, 0.7010956071176673, 0.7509957613845044, 0.8007966091076036, 0.8505974568307029, 0.9003983045538019, 0.9501991522769011, 1.0000000000000002], "v": [0.0, 0.011530468742800714, 0.023060937485601427, 0.031976373922591124, 0.04073681756005955, 0.04707188013604895, 0.053165067839775565, 0.05682383122726211, 0.060171994079540984, 0.060844275395258336, 0.06108115173528383, 0.06016240950836108, 0.056429523881306426, 0.052696638254251776, 0.04896375262719711, 0.04149199560133794, 0.03319359648107035, 0.02489519736080275, 0.01659679824053517, 0.008298399120267572, 0.0]}, "armhole_f": {"arc_over_chord": 1.2591458442471515, "arc_mm": 167.2482601471825, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.01727575502362621, 0.0527111941155505, 0.09661316845447321, 0.147077945284032, 0.20198791999380303, 0.26005160927768756, 0.3201728200754624, 0.38175798229033886, 0.4442059693558947, 0.5071051277307129, 0.5699293861390085, 0.6325688264944216, 0.6943507023508647, 0.7547072724279837, 0.8127693643159638, 0.8675495334278874, 0.9173918914160607, 0.9602372244989763, 0.993652025755653, 1.0], "v": [0.0, 0.059872686777413545, 0.1117729581744215, 0.1567906062998627, 0.19434968327826221, 0.22507020251291368, 0.24932424316373653, 0.2679232394144966, 0.28087854510580834, 0.28887038808301646, 0.29098610657171414, 0.28896877939507154, 0.28292988452625717, 0.2708211910223647, 0.25301717721896244, 0.22876214363844677, 0.19785108161386208, 0.159506606467566, 0.11350307878442548, 0.06027701646484752, -6.686743199189298e-18]}, "hem_f": {"arc_over_chord": 1.0421227480862327, "arc_mm": 81.22592166413153, "s": [0.0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25, 0.30000000000000004, 0.35000000000000003, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7000000000000001, 0.75, 0.8, 0.8500000000000001, 0.9, 0.9500000000000001, 1.0], "u": [0.0, 0.04607206693503174, 0.09331197446311099, 0.14154879694772576, 0.19076124983303588, 0.24107320405029092, 0.2919374138984935, 0.3432597355529441, 0.39502395674895163, 0.44703063428559187, 0.499098517100417, 0.5511784807543159, 0.6030316152739612, 0.6546511782316866, 0.7059584249116665, 0.7566150954728499, 0.8068057370047792, 0.8564519177940894, 0.9050012517414643, 0.9528499875506999, 1.0000000000000002], "v": [0.0, 0.02433956046297797, 0.0462482060490234, 0.06586947219502194, 0.0829920898748084, 0.09653622445159578, 0.10769164759637086, 0.11654890383387521, 0.12250834669104016, 0.12537357463410118, 0.12611990863300568, 0.12446856342209907, 0.11946559834099359, 0.11260226731682935, 0.10351293327539926, 0.09136272770062526, 0.07746390239365686, 0.0616428313732694, 0.04274046177869454, 0.022179402183734084, 0.0]}}, "shared_rules": {"shoulder_len/neck (pooled)": 0.2013606910241773, "seam_dx/back_len (pooled)": -0.02548050521691377, "seam_dy/back_len (pooled)": 0.24711696869851713, "back_len_ref_mm": 364.2000000000003}, "oem_pairs": {"shoulder": {"front": 55.40117778531433, "back": 55.34720227798319, "diff_front_minus_back": 0.05397550733113832}, "side": {"front": 90.45487051563337, "back": 90.5, "diff_front_minus_back": -0.045129484366626116}}, "back_ref": {"back_len_mm": 364.2000000000003, "shoulder_len_back": 55.34720227798319, "side_seam_back": 90.5, "seam_vector_mm": {"dx": -9.5, "dy": 90.0}}}}, "FACING_PROF": {"37": {"sc": 585.5786001287662, "H": 221.9, "wgrid": {"-219.0": 5.67, "-217.0": 8.07, "-215.0": 10.33, "-213.0": 12.45, "-211.0": 14.41, "-209.0": 16.19, "-207.0": 16.42, "-205.0": 15.35, "-203.0": 14.63, "-201.0": 14.37, "-199.0": 14.61, "-197.0": 15.07, "-195.0": 15.47, "-193.0": 15.8, "-191.0": 16.08, "-189.0": 16.33, "-187.0": 16.51, "-185.0": 16.61, "-183.0": 16.64, "-181.0": 16.63, "-179.0": 16.55, "-177.0": 16.43, "-175.0": 16.27, "-173.0": 16.09, "-171.0": 15.87, "-169.0": 15.63, "-167.0": 15.39, "-165.0": 15.14, "-163.0": 14.88, "-161.0": 14.62, "-159.0": 14.36, "-157.0": 14.1, "-155.0": 13.85, "-153.0": 13.61, "-151.0": 13.44, "-149.0": 13.31, "-147.0": 13.19, "-145.0": 13.06, "-143.0": 12.93, "-141.0": 12.8, "-139.0": 12.67, "-137.0": 12.54, "-135.0": 12.41, "-133.0": 12.28, "-131.0": 12.16, "-129.0": 12.03, "-127.0": 11.91, "-125.0": 11.93, "-123.0": 12.07, "-121.0": 12.26, "-119.0": 12.46, "-117.0": 12.65, "-115.0": 12.89, "-113.0": 13.14, "-111.0": 13.4, "-109.0": 13.7, "-107.0": 13.99, "-105.0": 14.3, "-103.0": 14.61, "-101.0": 14.92, "-99.0": 15.22, "-97.0": 15.5, "-95.0": 15.79, "-93.0": 16.05, "-91.0": 16.29, "-89.0": 16.51, "-87.0": 16.69, "-85.0": 16.86, "-83.0": 17.01, "-81.0": 17.13, "-79.0": 17.24, "-77.0": 17.33, "-75.0": 17.39, "-73.0": 17.45, "-71.0": 17.5, "-69.0": 17.51, "-67.0": 17.52, "-65.0": 17.51, "-63.0": 17.49, "-61.0": 17.46, "-59.0": 17.42, "-57.0": 17.36, "-55.0": 17.3, "-53.0": 17.21, "-51.0": 17.12, "-49.0": 17.06, "-47.0": 16.95, "-45.0": 16.86, "-43.0": 16.78, "-41.0": 16.66, "-39.0": 16.56, "-37.0": 16.48, "-35.0": 16.35, "-33.0": 16.24, "-31.0": 16.18, "-29.0": 16.06, "-27.0": 15.94, "-25.0": 15.88, "-23.0": 15.79, "-21.0": 15.68, "-19.0": 15.61, "-17.0": 15.56, "-15.0": 15.48, "-13.0": 15.4, "-11.0": 15.36, "-9.0": 15.33, "-7.0": 15.28, "-5.0": 15.24, "-3.0": 15.23, "-1.0": 15.22, "1.0": 15.22, "3.0": 15.23, "5.0": 15.24, "7.0": 15.28, "9.0": 15.33, "11.0": 15.36, "13.0": 15.4, "15.0": 15.48, "17.0": 15.56, "19.0": 15.61, "21.0": 15.68, "23.0": 15.79, "25.0": 15.88, "27.0": 15.94, "29.0": 16.06, "31.0": 16.18, "33.0": 16.24, "35.0": 16.35, "37.0": 16.48, "39.0": 16.56, "41.0": 16.66, "43.0": 16.78, "45.0": 16.86, "47.0": 16.95, "49.0": 17.06, "51.0": 17.12, "53.0": 17.21, "55.0": 17.3, "57.0": 17.36, "59.0": 17.42, "61.0": 17.46, "63.0": 17.49, "65.0": 17.51, "67.0": 17.52, "69.0": 17.51, "71.0": 17.5, "73.0": 17.45, "75.0": 17.39, "77.0": 17.33, "79.0": 17.24, "81.0": 17.13, "83.0": 17.01, "85.0": 16.86, "87.0": 16.69, "89.0": 16.51, "91.0": 16.29, "93.0": 16.05, "95.0": 15.79, "97.0": 15.5, "99.0": 15.22, "101.0": 14.92, "103.0": 14.61, "105.0": 14.3, "107.0": 13.99, "109.0": 13.7, "111.0": 13.4, "113.0": 13.14, "115.0": 12.89, "117.0": 12.65, "119.0": 12.46, "121.0": 12.26, "123.0": 12.07, "125.0": 11.93, "127.0": 11.91, "129.0": 12.03, "131.0": 12.16, "133.0": 12.28, "135.0": 12.41, "137.0": 12.54, "139.0": 12.67, "141.0": 12.8, "143.0": 12.93, "145.0": 13.06, "147.0": 13.19, "149.0": 13.31, "151.0": 13.44, "153.0": 13.61, "155.0": 13.85, "157.0": 14.1, "159.0": 14.36, "161.0": 14.62, "163.0": 14.88, "165.0": 15.14, "167.0": 15.39, "169.0": 15.63, "171.0": 15.87, "173.0": 16.09, "175.0": 16.27, "177.0": 16.43, "179.0": 16.55, "181.0": 16.63, "183.0": 16.64, "185.0": 16.61, "187.0": 16.51, "189.0": 16.33, "191.0": 16.08, "193.0": 15.8, "195.0": 15.47, "197.0": 15.07, "199.0": 14.61, "201.0": 14.37, "203.0": 14.63, "205.0": 15.35, "207.0": 16.42, "209.0": 16.19, "211.0": 14.41, "213.0": 12.45, "215.0": 10.33, "217.0": 8.07, "219.0": 5.67}, "half_len": 224.44, "width_max": 17.52, "tip_beyond_SJ_left_mm": 19.2, "tip_angle_deg": 46.5, "tip_angle_each_deg": [45.0, 48.0], "tip_taper": {"s_mm": [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20], "w_mm": [0.0, 2.11, 4.35, 6.42, 8.36, 10.2, 11.95, 13.58, 15.12, 14.76, 14.38]}}, "42": {"sc": 647.7936062752619, "H": 250.3, "wgrid": {"-248.0": 6.31, "-246.0": 8.22, "-244.0": 10.11, "-242.0": 11.97, "-240.0": 13.77, "-238.0": 15.39, "-236.0": 15.2, "-234.0": 14.61, "-232.0": 14.05, "-230.0": 14.08, "-228.0": 14.26, "-226.0": 14.52, "-224.0": 14.77, "-222.0": 15.08, "-220.0": 15.37, "-218.0": 15.68, "-216.0": 15.95, "-214.0": 16.21, "-212.0": 16.42, "-210.0": 16.59, "-208.0": 16.72, "-206.0": 16.78, "-204.0": 16.82, "-202.0": 16.81, "-200.0": 16.79, "-198.0": 16.72, "-196.0": 16.63, "-194.0": 16.52, "-192.0": 16.39, "-190.0": 16.26, "-188.0": 16.12, "-186.0": 15.95, "-184.0": 15.81, "-182.0": 15.64, "-180.0": 15.49, "-178.0": 15.33, "-176.0": 15.15, "-174.0": 15.0, "-172.0": 14.86, "-170.0": 14.75, "-168.0": 14.65, "-166.0": 14.55, "-164.0": 14.45, "-162.0": 14.35, "-160.0": 14.25, "-158.0": 14.15, "-156.0": 14.05, "-154.0": 13.95, "-152.0": 13.85, "-150.0": 13.75, "-148.0": 13.65, "-146.0": 13.55, "-144.0": 13.46, "-142.0": 13.47, "-140.0": 13.55, "-138.0": 13.65, "-136.0": 13.76, "-134.0": 13.84, "-132.0": 13.96, "-130.0": 14.11, "-128.0": 14.25, "-126.0": 14.39, "-124.0": 14.57, "-122.0": 14.74, "-120.0": 14.92, "-118.0": 15.1, "-116.0": 15.29, "-114.0": 15.47, "-112.0": 15.65, "-110.0": 15.81, "-108.0": 15.98, "-106.0": 16.15, "-104.0": 16.27, "-102.0": 16.4, "-100.0": 16.5, "-98.0": 16.57, "-96.0": 16.66, "-94.0": 16.72, "-92.0": 16.74, "-90.0": 16.8, "-88.0": 16.83, "-86.0": 16.81, "-84.0": 16.84, "-82.0": 16.84, "-80.0": 16.81, "-78.0": 16.8, "-76.0": 16.79, "-74.0": 16.74, "-72.0": 16.73, "-70.0": 16.7, "-68.0": 16.64, "-66.0": 16.62, "-64.0": 16.59, "-62.0": 16.52, "-60.0": 16.45, "-58.0": 16.43, "-56.0": 16.39, "-54.0": 16.3, "-52.0": 16.28, "-50.0": 16.26, "-48.0": 16.17, "-46.0": 16.13, "-44.0": 16.11, "-42.0": 16.07, "-40.0": 15.98, "-38.0": 15.96, "-36.0": 15.94, "-34.0": 15.88, "-32.0": 15.82, "-30.0": 15.8, "-28.0": 15.78, "-26.0": 15.74, "-24.0": 15.69, "-22.0": 15.67, "-20.0": 15.66, "-18.0": 15.64, "-16.0": 15.59, "-14.0": 15.58, "-12.0": 15.57, "-10.0": 15.57, "-8.0": 15.54, "-6.0": 15.53, "-4.0": 15.52, "-2.0": 15.52, "0.0": 15.54, "2.0": 15.52, "4.0": 15.52, "6.0": 15.53, "8.0": 15.54, "10.0": 15.57, "12.0": 15.57, "14.0": 15.58, "16.0": 15.59, "18.0": 15.64, "20.0": 15.66, "22.0": 15.67, "24.0": 15.69, "26.0": 15.74, "28.0": 15.78, "30.0": 15.8, "32.0": 15.82, "34.0": 15.88, "36.0": 15.94, "38.0": 15.96, "40.0": 15.98, "42.0": 16.07, "44.0": 16.11, "46.0": 16.13, "48.0": 16.17, "50.0": 16.26, "52.0": 16.28, "54.0": 16.3, "56.0": 16.39, "58.0": 16.43, "60.0": 16.45, "62.0": 16.52, "64.0": 16.59, "66.0": 16.62, "68.0": 16.64, "70.0": 16.7, "72.0": 16.73, "74.0": 16.74, "76.0": 16.79, "78.0": 16.8, "80.0": 16.81, "82.0": 16.84, "84.0": 16.84, "86.0": 16.81, "88.0": 16.83, "90.0": 16.8, "92.0": 16.74, "94.0": 16.72, "96.0": 16.66, "98.0": 16.57, "100.0": 16.5, "102.0": 16.4, "104.0": 16.27, "106.0": 16.15, "108.0": 15.98, "110.0": 15.81, "112.0": 15.65, "114.0": 15.47, "116.0": 15.29, "118.0": 15.1, "120.0": 14.92, "122.0": 14.74, "124.0": 14.57, "126.0": 14.39, "128.0": 14.25, "130.0": 14.11, "132.0": 13.96, "134.0": 13.84, "136.0": 13.76, "138.0": 13.65, "140.0": 13.55, "142.0": 13.47, "144.0": 13.46, "146.0": 13.55, "148.0": 13.65, "150.0": 13.75, "152.0": 13.85, "154.0": 13.95, "156.0": 14.05, "158.0": 14.15, "160.0": 14.25, "162.0": 14.35, "164.0": 14.45, "166.0": 14.55, "168.0": 14.65, "170.0": 14.75, "172.0": 14.86, "174.0": 15.0, "176.0": 15.15, "178.0": 15.33, "180.0": 15.49, "182.0": 15.64, "184.0": 15.81, "186.0": 15.95, "188.0": 16.12, "190.0": 16.26, "192.0": 16.39, "194.0": 16.52, "196.0": 16.63, "198.0": 16.72, "200.0": 16.79, "202.0": 16.81, "204.0": 16.82, "206.0": 16.78, "208.0": 16.72, "210.0": 16.59, "212.0": 16.42, "214.0": 16.21, "216.0": 15.95, "218.0": 15.68, "220.0": 15.37, "222.0": 15.08, "224.0": 14.77, "226.0": 14.52, "228.0": 14.26, "230.0": 14.08, "232.0": 14.05, "234.0": 14.61, "236.0": 15.2, "238.0": 15.39, "240.0": 13.77, "242.0": 11.97, "244.0": 10.11, "246.0": 8.22, "248.0": 6.31}, "half_len": 254.54, "width_max": 16.84, "tip_beyond_SJ_left_mm": 19.8, "tip_angle_deg": 43.5, "tip_angle_each_deg": [44.5, 42.5], "tip_taper": {"s_mm": [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20], "w_mm": [0.0, 1.9, 3.79, 5.7, 7.58, 9.45, 11.29, 13.08, 14.82, 14.91, 14.51]}}, "48": {"sc": 753.2949496830536, "H": 295.4, "wgrid": {"-293.0": 6.76, "-291.0": 8.8, "-289.0": 10.77, "-287.0": 12.66, "-285.0": 14.48, "-283.0": 15.94, "-281.0": 15.7, "-279.0": 15.0, "-277.0": 14.46, "-275.0": 14.45, "-273.0": 14.52, "-271.0": 14.66, "-269.0": 14.81, "-267.0": 14.93, "-265.0": 15.13, "-263.0": 15.32, "-261.0": 15.5, "-259.0": 15.72, "-257.0": 15.95, "-255.0": 16.14, "-253.0": 16.38, "-251.0": 16.59, "-249.0": 16.78, "-247.0": 16.98, "-245.0": 17.16, "-243.0": 17.29, "-241.0": 17.45, "-239.0": 17.57, "-237.0": 17.66, "-235.0": 17.76, "-233.0": 17.82, "-231.0": 17.86, "-229.0": 17.9, "-227.0": 17.93, "-225.0": 17.94, "-223.0": 17.95, "-221.0": 17.91, "-219.0": 17.9, "-217.0": 17.89, "-215.0": 17.84, "-213.0": 17.79, "-211.0": 17.75, "-209.0": 17.7, "-207.0": 17.64, "-205.0": 17.58, "-203.0": 17.51, "-201.0": 17.43, "-199.0": 17.37, "-197.0": 17.3, "-195.0": 17.24, "-193.0": 17.17, "-191.0": 17.1, "-189.0": 17.03, "-187.0": 16.96, "-185.0": 16.89, "-183.0": 16.82, "-181.0": 16.75, "-179.0": 16.68, "-177.0": 16.61, "-175.0": 16.53, "-173.0": 16.46, "-171.0": 16.39, "-169.0": 16.32, "-167.0": 16.25, "-165.0": 16.18, "-163.0": 16.11, "-161.0": 16.04, "-159.0": 15.99, "-157.0": 16.01, "-155.0": 16.06, "-153.0": 16.1, "-151.0": 16.12, "-149.0": 16.11, "-147.0": 16.09, "-145.0": 16.09, "-143.0": 16.09, "-141.0": 16.09, "-139.0": 16.09, "-137.0": 16.07, "-135.0": 16.03, "-133.0": 16.05, "-131.0": 16.06, "-129.0": 16.03, "-127.0": 16.0, "-125.0": 16.03, "-123.0": 16.03, "-121.0": 15.96, "-119.0": 15.96, "-117.0": 15.97, "-115.0": 15.9, "-113.0": 15.86, "-111.0": 15.87, "-109.0": 15.82, "-107.0": 15.76, "-105.0": 15.72, "-103.0": 15.67, "-101.0": 15.58, "-99.0": 15.53, "-97.0": 15.47, "-95.0": 15.38, "-93.0": 15.33, "-91.0": 15.27, "-89.0": 15.19, "-87.0": 15.15, "-85.0": 15.1, "-83.0": 15.04, "-81.0": 15.04, "-79.0": 15.02, "-77.0": 14.98, "-75.0": 15.01, "-73.0": 15.02, "-71.0": 15.02, "-69.0": 15.08, "-67.0": 15.13, "-65.0": 15.16, "-63.0": 15.2, "-61.0": 15.29, "-59.0": 15.38, "-57.0": 15.44, "-55.0": 15.55, "-53.0": 15.66, "-51.0": 15.75, "-49.0": 15.85, "-47.0": 15.98, "-45.0": 16.1, "-43.0": 16.2, "-41.0": 16.32, "-39.0": 16.46, "-37.0": 16.59, "-35.0": 16.69, "-33.0": 16.8, "-31.0": 16.93, "-29.0": 17.05, "-27.0": 17.15, "-25.0": 17.25, "-23.0": 17.36, "-21.0": 17.46, "-19.0": 17.56, "-17.0": 17.62, "-15.0": 17.69, "-13.0": 17.77, "-11.0": 17.84, "-9.0": 17.89, "-7.0": 17.91, "-5.0": 17.94, "-3.0": 17.97, "-1.0": 17.99, "1.0": 17.99, "3.0": 17.97, "5.0": 17.94, "7.0": 17.91, "9.0": 17.89, "11.0": 17.84, "13.0": 17.77, "15.0": 17.69, "17.0": 17.62, "19.0": 17.56, "21.0": 17.46, "23.0": 17.36, "25.0": 17.25, "27.0": 17.15, "29.0": 17.05, "31.0": 16.93, "33.0": 16.8, "35.0": 16.69, "37.0": 16.59, "39.0": 16.46, "41.0": 16.32, "43.0": 16.2, "45.0": 16.1, "47.0": 15.98, "49.0": 15.85, "51.0": 15.75, "53.0": 15.66, "55.0": 15.55, "57.0": 15.44, "59.0": 15.38, "61.0": 15.29, "63.0": 15.2, "65.0": 15.16, "67.0": 15.13, "69.0": 15.08, "71.0": 15.02, "73.0": 15.02, "75.0": 15.01, "77.0": 14.98, "79.0": 15.02, "81.0": 15.04, "83.0": 15.04, "85.0": 15.1, "87.0": 15.15, "89.0": 15.19, "91.0": 15.27, "93.0": 15.33, "95.0": 15.38, "97.0": 15.47, "99.0": 15.53, "101.0": 15.58, "103.0": 15.67, "105.0": 15.72, "107.0": 15.76, "109.0": 15.82, "111.0": 15.87, "113.0": 15.86, "115.0": 15.9, "117.0": 15.97, "119.0": 15.96, "121.0": 15.96, "123.0": 16.03, "125.0": 16.03, "127.0": 16.0, "129.0": 16.03, "131.0": 16.06, "133.0": 16.05, "135.0": 16.03, "137.0": 16.07, "139.0": 16.09, "141.0": 16.09, "143.0": 16.09, "145.0": 16.09, "147.0": 16.09, "149.0": 16.11, "151.0": 16.12, "153.0": 16.1, "155.0": 16.06, "157.0": 16.01, "159.0": 15.99, "161.0": 16.04, "163.0": 16.11, "165.0": 16.18, "167.0": 16.25, "169.0": 16.32, "171.0": 16.39, "173.0": 16.46, "175.0": 16.53, "177.0": 16.61, "179.0": 16.68, "181.0": 16.75, "183.0": 16.82, "185.0": 16.89, "187.0": 16.96, "189.0": 17.03, "191.0": 17.1, "193.0": 17.17, "195.0": 17.24, "197.0": 17.3, "199.0": 17.37, "201.0": 17.43, "203.0": 17.51, "205.0": 17.58, "207.0": 17.64, "209.0": 17.7, "211.0": 17.75, "213.0": 17.79, "215.0": 17.84, "217.0": 17.89, "219.0": 17.9, "221.0": 17.91, "223.0": 17.95, "225.0": 17.94, "227.0": 17.93, "229.0": 17.9, "231.0": 17.86, "233.0": 17.82, "235.0": 17.76, "237.0": 17.66, "239.0": 17.57, "241.0": 17.45, "243.0": 17.29, "245.0": 17.16, "247.0": 16.98, "249.0": 16.78, "251.0": 16.59, "253.0": 16.38, "255.0": 16.14, "257.0": 15.95, "259.0": 15.72, "261.0": 15.5, "263.0": 15.32, "265.0": 15.13, "267.0": 14.93, "269.0": 14.81, "271.0": 14.66, "273.0": 14.52, "275.0": 14.45, "277.0": 14.46, "279.0": 15.0, "281.0": 15.7, "283.0": 15.94, "285.0": 14.48, "287.0": 12.66, "289.0": 10.77, "291.0": 8.8, "293.0": 6.76}, "half_len": 299.51, "width_max": 17.99, "tip_beyond_SJ_left_mm": 19.8, "tip_angle_deg": 45.8, "tip_angle_each_deg": [44.7, 46.9], "tip_taper": {"s_mm": [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20], "w_mm": [0.0, 2.06, 4.27, 6.27, 8.23, 10.07, 11.88, 13.59, 15.27, 15.16, 14.71]}}}});
+        // ---------- 自前構築 (r74): タンクトップ専用の新しい生成 ----------
+        // 段階7で確定した作り (PINFORME の寸法から輪郭を自前の計算で作る)。
+        // 前丈は帯では「帯平均と最小値の間」の目標、個別ではその子の前身頃
+        // そのまま。ウエストは、おしり側のアーチが始まる所の幅を
+        // (ウエスト+2.0cm)x0.6 として繋ぎ目から一続きの曲線で細くする。
+        // 首ぐりは物理ベース (生地ごとに裁断を変え、伸ばした時の開きを
+        // そろえる)。胴は帯では「帯平均と (上限+0.5cm)/(1+伸縮率) の
+        // 大きい方」。長袖・ロンパースは従来の生成 (patBuildSet) のまま。
+        function patBuildSetOwn(sizeKey, tgt, titleName, opts) {
+          opts = opts || {};
+          var pct = (typeof opts.pct === "number" && isFinite(opts.pct)) ? opts.pct : 27.4;
+          var psMap = { "32": "37", "34": "37", "37": "37", "40": "42", "42": "42", "45": "48", "48": "48", "50": "48", "67": "48" };
+          var ps = psMap[opts.templateKey || sizeKey] || "37";
+          if (tgt.waist === null || tgt.waist === undefined) throw new Error("own: waist missing");
+          if (tgt.neck === null || tgt.neck === undefined || tgt.back === null || tgt.back === undefined ||
+              tgt.front === null || tgt.front === undefined) throw new Error("own: dims missing");
+          var chestMm, frontMeanMm, frontTargetMm;
+          if (opts.bandMode) {
+            if (tgt.frontMean === null || tgt.frontMean === undefined) throw new Error("own: frontMean missing");
+            chestMm = ogChestRule(Math.round(tgt.chest * 10), opts.bandTopMm, pct);
+            frontMeanMm = tgt.frontMean * 10;
+            frontTargetMm = Math.round(tgt.front * 10);
+          } else {
+            chestMm = tgt.chest * 10;
+            frontMeanMm = tgt.front * 10;
+            frontTargetMm = null;
+          }
+          var capMm = (tgt.waist + 2.0) * 0.6 * 10;
+          var S = ogBuildOwnSet(ps, chestMm, tgt.neck * 10, tgt.back * 10, frontMeanMm, frontTargetMm, capMm, pct);
+          var raw = {
+            "後ろ身頃": { name: "後ろ身頃", sew: S.back.outline, cut: S.cut_back },
+            "前身頃": { name: "前身頃", sew: S.front.outline, cut: S.cut_front },
+            "後ろ裾内貼り": { name: "後ろ裾内貼り", sew: S.facing.loop, cut: S.facing_cut }
+          };
+          var byName = {};
+          Object.keys(raw).forEach(function (nm) {
+            var t = raw[nm];
+            var cb = patBBox(t.cut);
+            function loc(pts) {
+              return pts.map(function (q) {
+                return [Math.round((q[0] - cb.minX) * 100) / 100, Math.round((cb.maxY - q[1]) * 100) / 100];
+              });
+            }
+            var sew = loc(t.sew), cut = loc(t.cut);
+            var sb = patBBox(sew);
+            byName[nm] = { name: nm, sew: sew, cut: cut, w: cb.maxX - cb.minX, h: cb.maxY - cb.minY, cx: (sb.minX + sb.maxX) / 2, cy: (sb.minY + sb.maxY) / 2 };
+          });
+          var ni = S.ni;
+          var neckSpec = tgt.neck;
+          var bandMm = ni.rib_band_mm, finW = ni.rib_fin_cm;
+          var neckFin = Math.round(neckSpec * 10) / 10;
+          var neckCut = ni.rib_len_cut_cm;
+          byName["首まわりバインディング"] = patRibPart("首まわりバインディング", neckCut, bandMm, [10, bandMm / 2, bandMm - 10],
+            "帯幅" + fmt(bandMm / 10) + "cm×長さ" + fmt(neckCut) + "cm ×1本・仕上がり幅" + fmt(finW) + "cm・仕上がり一周" + fmt(neckFin) + "cm");
+          var armArcCm = Math.round(S.bind.arc_mm / 10 * 100) / 100;
+          byName["袖口バインディング"] = patRibPart("袖口バインディング", S.bind.cut_cm, 40, [10, 20, 30],
+            "帯幅4.0cm×長さ" + fmt(S.bind.cut_cm) + "cm ×2本・仕上がり幅1cm・仕上がり一周" + fmt(S.bind.fin_cm) + "cm");
+          var ribInfo = { neckFin: neckFin, bandMm: bandMm, finW: finW, armFin: S.bind.fin_cm, armArc: armArcCm, neckArc: ni.cut_cm };
+          var order = [["後ろ身頃", "前身頃"], ["後ろ裾内貼り"], ["首まわりバインディング", "袖口バインディング"]];
+          var gap = 15, margin = 12, headH = 132;
+          var rowsH = [], sheetW = 0, sheetH = margin * 2;
+          order.forEach(function (row) {
+            var rw = 0, rh = 0;
+            row.forEach(function (nm) { var p = byName[nm]; if (!p) return; rw += p.w + (rw ? gap : 0); rh = Math.max(rh, p.h); });
+            rowsH.push(rh); sheetW = Math.max(sheetW, rw); sheetH += rh;
+          });
+          sheetH += gap * (order.length - 1);
+          sheetW += margin * 2;
+          var frontDoneCm = Math.round(S.front.meas.front_len / 10 * 10) / 10;
+          var info = [
+            "PINFORME 型紙（自前構築） " + titleName,
+            "目標寸法（cm）: 胴 " + fmt(tgt.chest) + " / 首 " + fmt(tgt.neck) + " / 着丈 " + fmt(tgt.back) + " / 前丈 " + fmt(tgt.front),
+            "実線＝裁断線／点線＝縫い線（縫い代は自前構築のルール: 肩・脇・裾 10mm／前身頃の裾弧 10.5mm／首ぐり・袖ぐりはバインディング前提でほぼ0）",
+            "首リブの仕上がり一周 " + fmt(ribInfo.neckFin) + "cm（首の寸法）・帯幅" + fmt(ribInfo.bandMm / 10) + "cm（仕上がり幅" + fmt(ribInfo.finW) + "cm）"
+          ];
+          info.push("リブはパーツごとの型紙（実線＝裁断線／点線＝つなぎ目の縫い線・つなぎ代1cm×2含む／青線＝折り線）／袖口バインディングの仕上がり一周 " + fmt(ribInfo.armFin) + "cm（袖ぐり " + fmt(ribInfo.armArc) + "cm の95%）／首ぐり縫い線 " + fmt(ribInfo.neckArc) + "cm（生地の伸縮率" + fmt(pct) + "%で裁断する首ぐりの大きさ。伸ばした時の開きは " + fmt(Math.round(ni.cut_cm * (1 + pct / 100) * 100) / 100) + "cm）");
+          var ribWarnB = patRibStretchWarn();
+          if (ribWarnB) { info.push(ribWarnB); headH += 24; }
+          if (opts.bandMode) {
+            info.push("前丈は " + fmt(frontDoneCm) + "cm（帯平均 " + fmt(tgt.frontMean) + "cm と最小 " + fmt(tgt.frontMin) + "cm の間が目標）／ウエストはアーチの始まりの幅 " + fmt(Math.round(capMm / 10 * 10) / 10) + "cm（ウエスト平均 " + fmt(tgt.waist) + "cm＋2.0cm の60%）");
+          } else {
+            info.push("前丈は " + fmt(frontDoneCm) + "cm（帯の目標は使わず、この子の寸法そのままの作り。前身頃の採寸は " + fmt(tgt.front) + "cm）／ウエストはアーチの始まりの幅 " + fmt(Math.round(capMm / 10 * 10) / 10) + "cm（ウエスト " + fmt(tgt.waist) + "cm＋2.0cm の60%）");
+          }
+          var headNeed = margin + 18 + (info.length - 1) * 24 + 6;
+          if (headH < headNeed) headH = headNeed;
+          var parts = [], body = "", y = margin;
+          order.forEach(function (row, ri) {
+            var x = margin;
+            row.forEach(function (nm) {
+              var p = byName[nm]; if (!p) return;
+              var col = PAT_COLORS[nm] || ["#333333", "#eeeeee"];
+              var dim = (p.w / 10).toFixed(1) + "×" + (p.h / 10).toFixed(1) + "cm";
+              var label = p.spec ? nm + " " + p.spec : nm;
+              parts.push({ short: nm, label: label, pts: p.sew, sa: p.cut, cx: p.cx, cy: p.cy, dim: dim, stroke: col[0], fill: col[1], extra: p.extra || "" });
+              var folds = "";
+              (p.foldYs || []).forEach(function (fy) {
+                folds += '<line x1="0" y1="' + fy + '" x2="' + p.w + '" y2="' + fy + '" stroke="#7a9cc4" stroke-width="1"/>';
+              });
+              var labelSvg;
+              var labelMark = null;
+              if (p.spec) {
+                if (nm === "首まわりバインディング" || nm === "袖口バインディング") labelMark = "・仕上がり幅";
+              }
+              if (labelMark) {
+                var spAt = p.spec.indexOf(labelMark);
+                var ln1 = nm + " " + (spAt >= 0 ? p.spec.slice(0, spAt) : p.spec);
+                var ln2 = spAt >= 0 ? p.spec.slice(spAt + 1) : "";
+                var estW = function (s) { var w = 0; for (var ci = 0; ci < s.length; ci++) w += (s.charCodeAt(ci) > 255 ? 15 : 15 * 0.55); return w; };
+                var halfW = Math.max(estW(ln1), estW(ln2)) / 2;
+                var ccx = x + p.cx;
+                if (ccx < margin + halfW) ccx = margin + halfW;
+                if (ccx > sheetW - margin - halfW) ccx = sheetW - margin - halfW;
+                var lx = (ccx - x).toFixed(1);
+                labelSvg = '<text x="' + lx + '" y="' + (p.cy - 9).toFixed(1) + '" font-size="15" text-anchor="middle" fill="' + col[0] + '">' +
+                  '<tspan x="' + lx + '">' + ln1 + "</tspan>" +
+                  (ln2 ? '<tspan x="' + lx + '" dy="19">' + ln2 + "</tspan>" : "") + "</text>";
+              } else {
+                labelSvg = '<text x="' + p.cx.toFixed(1) + '" y="' + p.cy.toFixed(1) + '" font-size="15" text-anchor="middle" fill="' + col[0] + '">' + (p.spec ? nm + " " + p.spec : nm + " " + dim) + "</text>";
+              }
+              body += '<g transform="translate(' + x.toFixed(1) + " " + y.toFixed(1) + ')">' +
+                '<path d="' + pathFrom(p.sew, true) + '" fill="none" stroke="#999" stroke-width="1.4" stroke-dasharray="7 6"/>' +
+                '<path d="' + pathFrom(p.cut, true) + '" fill="' + col[1] + '" fill-opacity="0.55" stroke="' + col[0] + '" stroke-width="2.4"/>' + folds +
+                labelSvg + "</g>";
+              x += p.w + gap;
+            });
+            y += rowsH[ri] + gap;
+          });
+          var head = "";
+          info.forEach(function (t, i) { head += '<text x="' + margin + '" y="' + (margin + 18 + i * 24) + '" font-size="15" fill="#333">' + t + "</text>"; });
+          var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + Math.round(sheetW) + 'mm" height="' + Math.round(sheetH + headH) + 'mm" viewBox="0 0 ' + sheetW.toFixed(1) + " " + (sheetH + headH).toFixed(1) + '" role="img" aria-label="タンクトップの型紙（自前構築）">' +
+            '<rect width="' + sheetW.toFixed(1) + '" height="' + (sheetH + headH).toFixed(1) + '" fill="white"/>' + head +
+            '<g transform="translate(0 ' + headH + ')">' + body + "</g></svg>";
+          return { svg: svg, pattern: { name: titleName + "（自前構築）", info: info, parts: parts, rompers: null, longsleeve: null } };
+        }
+
         function patBuildSet(basisKey, sizeKey, tgt, titleName, opts) {
           var B = PAT_BASE[basisKey];
           var baseT = (opts && opts.baseT) || B.targets[sizeKey];
@@ -9112,7 +9879,8 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
               return st ? st.mean : null;
             }
             var chestSt = bandStatOf("chest"), neckSt = bandStatOf("neck"),
-                backSt = bandStatOf("back"), frontSt = bandStatOf("front");
+                backSt = bandStatOf("back"), frontSt = bandStatOf("front"),
+                waistSt = bandStatOf("waist");
             var chestM = chestSt ? chestSt.mean : null, neckM = neckSt ? neckSt.mean : null,
                 backM = backSt ? backSt.mean : null, frontM = frontSt ? frontSt.mean : null;
             // ロンパース用: 後脚の太さ（⑦-1）の帯平均。平均の取り方は
@@ -9157,6 +9925,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
                 frontMean: frontSt === null ? null : Math.round(frontSt.mean * 100) / 100,
                 frontPlain: frontSt === null ? null : Math.round(frontSt.plainMean * 100) / 100,
                 frontMin: frontSt === null ? null : frontSt.min,
+                waist: waistSt === null ? null : Math.round(waistSt.mean * 100) / 100,
                 space: null
               };
             }
@@ -9268,7 +10037,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
           return {
             sizeKey: key2, bandMode: false, item: patItem, legGirthUp: dogLegGirth,
             frontLeg: dogFrontLeg,
-            targets: { back: d.back, chest: d.chest, neck: d.neck, front: d.front, space: null },
+            targets: { back: d.back, chest: d.chest, neck: d.neck, front: d.front, waist: (d.waist === undefined ? null : d.waist), space: null },
             name: patBreedShort(d.breed) + " ID" + d.id + "（SIZE" + key2 + "）", file: "ID" + d.id,
             desc: dName + "（ID " + d.id + "・" + d.breed + "）の実測で作成 ・ もとの帯は SIZE" + key2 + " ・ 最終採寸 " + jpDate(d.date)
           };
@@ -9614,9 +10383,9 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
             // 同じ実行時生成で作る（全犬種共通の方法）。生成済みデータと
             // 一致する帯だけ、OEM基準版と伸縮換算版も従来どおり出す。
             try {
-              sets.inhouse = patBuildSet("inhouse", inp.sizeKey, inp.targets, inp.name, {
-                templateKey: inp.band.baseLabel, baseT: inp.targets,
-                bandRange: [inp.band.lo, inp.band.hi]
+              sets.inhouse = patBuildSetOwn(inp.sizeKey, inp.targets, inp.name, {
+                templateKey: inp.band.baseLabel, bandMode: true,
+                bandTopMm: inp.band.hi * 10, pct: 27.4
               });
             } catch (e) {
               genFailed = true;
@@ -9632,37 +10401,29 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
               if (PAT_DATA.oem[inp.sizeKey] && PAT_BASE.oem.targets[inp.sizeKey]) {
                 sets.oem = patBuildSet("oem", inp.sizeKey, PAT_BASE.oem.targets[inp.sizeKey], inp.name);
               }
-              if (PAT_WOVEN.sizes[inp.sizeKey]) {
-                sets.auto = patWovenBuildSet(inp.sizeKey, inp.name);
-              }
             }
-            if (!sets.auto && patWovenStretchPct !== 27.4) {
-              // 換算版（patWovenBuildSet）が作られない帯では、自動計算の
-              // 対象が無いまま伸縮率入力がどこにも効かなくなる（r68まで
-              // の実画面がそうだった）。その場合は、首ぐりと首リブに
-              // 伸縮換算を効かせた版を自動計算の対象として作る（r69。
-              // 身頃全体の換算は従来どおり換算版のある帯だけ）。基準
-              // ニット27.4%では首ぐり換算は無変更で独自版と同一内容に
-              // なるため、その場合は作らない（独自版へ寄せる）。
+            if (patWovenStretchPct !== 27.4) {
+              // r74: 自動計算版は自前構築を生地の伸縮率で作り直した版。
+              // 基準ニット27.4%では自前構築（inhouse）と同一内容になる
+              // ため、その場合は作らない（inhouse へ寄せる）。
               try {
-                sets.auto = patBuildSet("inhouse", inp.sizeKey, inp.targets, inp.name, {
-                  templateKey: inp.band.baseLabel, baseT: inp.targets,
-                  bandRange: [inp.band.lo, inp.band.hi],
-                  neckStretchPct: patWovenStretchPct
+                sets.auto = patBuildSetOwn(inp.sizeKey, inp.targets, inp.name, {
+                  templateKey: inp.band.baseLabel, bandMode: true,
+                  bandTopMm: inp.band.hi * 10, pct: patWovenStretchPct
                 });
-              } catch (e) { /* 自動計算版が作れない場合は独自版のみで続行 */ }
+              } catch (e) { /* 自動計算版が作れない場合は自前構築のみで続行 */ }
             }
           } else {
-            ["inhouse", "oem"].forEach(function (bk) {
-              if (genFailed) return;
-              if (!PAT_DATA[bk][inp.sizeKey]) return;
+            if (PAT_DATA.inhouse[inp.sizeKey]) {
               try {
-                sets[bk] = patBuildSet(bk, inp.sizeKey, inp.targets, inp.name);
+                sets.inhouse = patBuildSetOwn(inp.sizeKey, inp.targets, inp.name, { pct: patWovenStretchPct });
               } catch (e) {
-                if (bk !== "inhouse") throw e;
                 genFailed = true;
               }
-            });
+            }
+            if (!genFailed && PAT_DATA.oem[inp.sizeKey]) {
+              sets.oem = patBuildSet("oem", inp.sizeKey, inp.targets, inp.name);
+            }
             if (genFailed) {
               patDiff.innerHTML = "";
               patPreview.innerHTML = patGenFailNotice(inp);
@@ -9680,22 +10441,22 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
                 var ds = dv === 0 ? "±0" : (dv > 0 ? "+" + dv.toFixed(1) : dv.toFixed(1));
                 return "<tr><td class=\"band\">" + label + "</td><td>" + fmt(a) + "</td><td>" + fmt(b) + "</td><td>" + ds + "</td></tr>";
               }
-              patDiff.innerHTML = '<div class="matrix-wrap"><table class="matrix"><thead><tr><th class="band">目標寸法（cm）</th><th>OEM基準版</th><th>独自版v23</th><th>差</th></tr></thead><tbody>' +
+              patDiff.innerHTML = '<div class="matrix-wrap"><table class="matrix"><thead><tr><th class="band">目標寸法（cm）</th><th>OEM基準版</th><th>自前構築</th><th>差</th></tr></thead><tbody>' +
                 drow("胴まわり", o.chest, n.chest) + drow("首まわり", o.neck, n.neck) +
                 drow("着丈", o.back, n.back) + drow("前丈", o.front, n.front) +
                 drow("前足間巾", o.space, n.space) + "</tbody></table></div>";
             } else {
-              patDiff.innerHTML = '<p class="hint">この帯はOEM基準版がないため、独自版v23のみです。目標寸法は最新の採寸データの帯平均です。</p>';
+              patDiff.innerHTML = '<p class="hint">この帯はOEM基準版がないため、自前構築のみです。目標寸法は最新の採寸データの帯平均です。</p>';
             }
           } else if (sets.oem) {
             patDiff.innerHTML = '<p class="hint">2つの版とも、この子の実測（胴 ' + fmt(inp.targets.chest) + " / 着丈 " + fmt(inp.targets.back) + " / 前丈 " + fmt(inp.targets.front) + 'cm）に合わせて作っています。違いは、もとにした型の寸法です。</p>';
           } else {
-            patDiff.innerHTML = '<p class="hint">この子の帯はOEM基準版がないため、独自版v23のみで、この子の実測（胴 ' + fmt(inp.targets.chest) + " / 着丈 " + fmt(inp.targets.back) + " / 前丈 " + fmt(inp.targets.front) + 'cm）に合わせて作っています。</p>';
+            patDiff.innerHTML = '<p class="hint">この子の帯はOEM基準版がないため、自前構築のみで、この子の実測（胴 ' + fmt(inp.targets.chest) + " / 着丈 " + fmt(inp.targets.back) + " / 前丈 " + fmt(inp.targets.front) + 'cm）に合わせて作っています。</p>';
           }
           patPreview.innerHTML =
             (inp.bandMode ? "" : patDeviationNotice(inp)) +
             (sets.auto ? '<div class="pat-set"><h3>型紙（生地の伸縮率' + patWovenStretchPct + '%で自動計算）</h3>' + sets.auto.svg + "</div>" : "") +
-            (sets.inhouse ? '<div class="pat-set"><h3>独自版v23</h3>' + sets.inhouse.svg + "</div>" : "") +
+            (sets.inhouse ? '<div class="pat-set"><h3>自前構築</h3>' + sets.inhouse.svg + "</div>" : "") +
             (sets.oem ? '<div class="pat-set"><h3>OEM基準版</h3>' + sets.oem.svg + "</div>" : "");
           patApplyOutput();
         }
@@ -10569,7 +11330,7 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-12-12-r73";
+        var BUILD_ID = "prod-2026-12-13-r74";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
