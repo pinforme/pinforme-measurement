@@ -1711,7 +1711,7 @@
             <p class="hint">印刷すると全体が縮んでしまうプリンタ用です。まず補正なし（空欄）で印刷し、最初のページの四角（校正マス）の一辺を測って、その実測の数字をここに入れてください。型紙全体を 50÷実測 の倍率に拡大してから分割し、四角も拡大して描きます（印刷後に四角が50mmになっていれば、型紙は実寸どおりです）。入れた数字はこの端末に保存され、次回もそのまま使われます。空欄にすると補正なし（これまで通り）です。</p>
           </div>
           <p class="hint" style="margin-top:10px">SVGは実寸で保存されます（幅と高さにmm単位の寸法入り）。対応ソフトで開くと、そのまま実寸で表示されます。画面で文字が小さい場合は、ダウンロードしたファイルで確認してください。</p>
-          <p class="hint">印刷の前提はA4判です。「A4で印刷する（分割）」を押すと印刷用の画面が開き、続けて印刷画面が出ます。印刷画面が出ない時は、印刷用画面の上の「印刷する」ボタンを押してください。印刷画面の共有ボタンから「ファイルに保存」を選ぶとPDFで保存できます。終わったら印刷用画面の上の「管理画面に戻る」で戻れます。型紙は実寸のままA4用紙（余白10mm）に分割されます（ページ同士に15mmの重なりがあり、各ページに通し番号と位置合わせの十字マークが付きます）。プリンタの設定は倍率100%（実際のサイズ）にし、最初のページの校正マスが一辺5cmで印刷されるか確認してください。</p>
+          <p class="hint">印刷の前提はA4判です。「A4で印刷する（分割）」を押すと印刷用の画面が開き、続けて印刷画面が出ます。印刷画面が出ない時は、印刷用画面の上の「印刷する」ボタンを押してください。印刷画面の共有ボタンから「ファイルに保存」を選ぶとPDFで保存できます。終わったら印刷用画面の上の「管理画面に戻る」で戻れます。型紙は実寸のままA4用紙（余白10mm）に分割されます（各ページに、そのページの担当範囲を示す赤い枠が付きます。2枚目以降のページは枠線に沿って余白を切って、枠同士をくっつけて並べるだけで貼り合わさります）。プリンタの設定は倍率100%（実際のサイズ）にし、最初のページの校正マスが一辺5cmで印刷されるか確認してください。</p>
         </div>
       </section>
 
@@ -11606,145 +11606,76 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
         };
 
         function f2(n) { return Math.round(n * 100) / 100; }
-        // ---------- タイル割り（r60: 開始位置の最適化で「ほぼ空白タイル」を無くす） ----------
-        // 従来は外接矩形の左上を固定の開始位置にして割っていたため、
-        // パーツの端の切れ端だけが入るタイル（輪郭がごくわずかしか
-        // 写らないページ）が生じることがあった。r60 ではタイルの総数
-        // （cols×rows = 外接矩形を覆う最小枚数）は変えず、開始位置
-        // （位相）だけをずらせるようにし、候補の中から
-        //   1. ほぼ空白タイルの数が最小
-        //   2. 一番中身の少ないタイルの中身（輪郭線の長さ）が最大
-        //   3. 従来の開始位置からの移動量が最小
-        // の順で一番良い配置を自動で選ぶ。全パーツ共通の方法で、
-        // パーツごとの例外処理はしない。
-        // 「ほぼ空白」の定義: タイル内に入るパーツ輪郭（裁断線＋縫い線
-        // ＋extra の線）の長さの合計が TILE_BLANK_MM (50mm = 校正マスの
-        // 一辺) 未満。位相をずらしても、タイル全体で外接矩形を重なり
-        // 15mm つきで覆うことは変わらないため、型紙の内容は失われない。
-        // 従来の開始位置でほぼ空白タイルが無いパーツは、開始位置を
-        // 変えない（従来と完全に同じ出力になる）。
-        var TILE_BLANK_MM = 50;
-        function tileSegClipLen(x1, y1, x2, y2, rx0, ry0, rx1, ry1) {
-          var t0 = 0, t1 = 1;
-          var dx = x2 - x1, dy = y2 - y1;
-          var p = [-dx, dx, -dy, dy];
-          var q = [x1 - rx0, rx1 - x1, y1 - ry0, ry1 - y1];
-          for (var i = 0; i < 4; i++) {
-            if (p[i] === 0) { if (q[i] < 0) return 0; }
-            else {
-              var t = q[i] / p[i];
-              if (p[i] < 0) { if (t > t1) return 0; if (t > t0) t0 = t; }
-              else { if (t < t0) return 0; if (t < t1) t1 = t; }
-            }
-          }
-          return Math.sqrt(dx * dx + dy * dy) * (t1 - t0);
-        }
+        // ---------- タイル割り（r76: 枠方式・重なりなし・等分・向き選択） ----------
+        // r75 までは A4 タイル (190x268mm) を 15mm 重ねて割り、重なりの
+        // 中の十字マークを合わせて貼る方式だった。ユーザーから「印を
+        // 合わせるのではなく、並べるだけで型紙になる形に」と要望があり、
+        // r76 で方式を変えた:
+        //   - ページ同士の重なりをなくす。各ページには、そのページの
+        //     担当範囲そのものを示す赤い枠を描く。2 枚目以降のページは
+        //     左端と上端の枠線に沿って余白をまっすぐ切り取り、枠同士を
+        //     くっつけて並べるだけで貼り合う (印合わせは不要)。
+        //   - 分割は等分: パーツの外接矩形を列数・段数で均等に割り、
+        //     各ページの担当範囲 (枠) の大きさをそろえる。切れ端だけの
+        //     ページは出ない。
+        //   - 向き: パーツごとに 90° 回した向きも候補にし、横方向が
+        //     1 ページに収まる向きを優先、次にページ数の少ない方、
+        //     同数なら回さない方を選ぶ (印刷だけの向きで、型紙の形・
+        //     寸法は変わらない)。
+        // 枠はタイル (190x268mm) の中央に置く。パーツの外接矩形には
+        // 四方 2mm の余白を含める (枠に型紙の線が触れないための最小限)。
         function tileGrid(part) {
           var xs = part.sa.map(function (p) { return p[0]; });
           var ys = part.sa.map(function (p) { return p[1]; });
-          var minX = Math.min.apply(null, xs) - 4, maxX = Math.max.apply(null, xs) + 4;
-          var minY = Math.min.apply(null, ys) - 4, maxY = Math.max.apply(null, ys) + 4;
+          var minX = Math.min.apply(null, xs) - 2, maxX = Math.max.apply(null, xs) + 2;
+          var minY = Math.min.apply(null, ys) - 2, maxY = Math.max.apply(null, ys) + 2;
           var w = maxX - minX, h = maxY - minY;
-          var cols = w <= TILE_W ? 1 : Math.ceil((w - TILE_W) / (TILE_W - OVERLAP)) + 1;
-          var rows = h <= TILE_H ? 1 : Math.ceil((h - TILE_H) / (TILE_H - OVERLAP)) + 1;
-          var grid = { minX: minX, minY: minY, cols: cols, rows: rows, total: cols * rows };
-          if (cols * rows <= 1) return grid;
-          var SX = TILE_W - OVERLAP, SY = TILE_H - OVERLAP;
-          // 位相をずらせる幅（総数を変えずに開始位置を動かせる範囲）
-          var exX = TILE_W + (cols - 1) * SX - w;
-          var exY = TILE_H + (rows - 1) * SY - h;
-          if (exX <= 0 && exY <= 0) return grid;
-          // パーツ輪郭の線分一覧（裁断線・縫い線は閉じた折れ線、extra は線分）
-          var segs = [];
-          [part.pts, part.sa].forEach(function (pts) {
-            if (!pts) return;
-            for (var i = 0; i < pts.length; i++) {
-              var a = pts[i], b = pts[(i + 1) % pts.length];
-              segs.push([a[0], a[1], b[0], b[1]]);
-            }
+          var cols = Math.max(1, Math.ceil(w / TILE_W));
+          var rows = Math.max(1, Math.ceil(h / TILE_H));
+          return { minX: minX, minY: minY, cols: cols, rows: rows, total: cols * rows, bandW: w / cols, bandH: h / rows };
+        }
+        // パーツを 90° 回した複製を作る (印刷用)。(x, y) -> (y, -x) の
+        // 回転＋平行移動で、外接矩形の左上の位置は元のままに保つ。
+        function patRotateExtra(extra, minX, maxX, minY) {
+          if (!extra) return extra;
+          return extra.replace(/<line ([^>]*?)>/g, function (tag, attrs) {
+            function get(name) { var m = attrs.match(new RegExp(name + '="(-?[0-9.]+)"')); return m ? parseFloat(m[1]) : null; }
+            var x1 = get('x1'), y1 = get('y1'), x2 = get('x2'), y2 = get('y2');
+            if (x1 === null || y1 === null || x2 === null || y2 === null) return tag;
+            var out2 = attrs
+              .replace(/x1="(-?[0-9.]+)"/, 'x1="' + f2(y1 - minY + minX) + '"')
+              .replace(/y1="(-?[0-9.]+)"/, 'y1="' + f2(maxX - x1 + minY) + '"')
+              .replace(/x2="(-?[0-9.]+)"/, 'x2="' + f2(y2 - minY + minX) + '"')
+              .replace(/y2="(-?[0-9.]+)"/, 'y2="' + f2(maxX - x2 + minY) + '"');
+            return '<line ' + out2 + '>';
           });
-          var re = /<line x1="(-?[0-9.]+)" y1="(-?[0-9.]+)" x2="(-?[0-9.]+)" y2="(-?[0-9.]+)"/g;
-          var em;
-          while ((em = re.exec(part.extra || "")) !== null) {
-            segs.push([parseFloat(em[1]), parseFloat(em[2]), parseFloat(em[3]), parseFloat(em[4])]);
-          }
-          if (!segs.length) return grid;
-          // 開始位置 (ox, oy) のときの各タイルの中身（輪郭線の長さ mm）を測り、
-          // ほぼ空白タイルの数と最小の中身を返す
-          function scoreAt(ox, oy) {
-            var nb = 0, mn = Infinity;
-            for (var r = 0; r < rows; r++) {
-              for (var c = 0; c < cols; c++) {
-                var x0 = minX - ox + c * SX, y0 = minY - oy + r * SY;
-                var x1 = x0 + TILE_W, y1 = y0 + TILE_H, L = 0;
-                for (var s2 = 0; s2 < segs.length; s2++) {
-                  var sg = segs[s2];
-                  if (Math.max(sg[0], sg[2]) < x0 || Math.min(sg[0], sg[2]) > x1 ||
-                      Math.max(sg[1], sg[3]) < y0 || Math.min(sg[1], sg[3]) > y1) continue;
-                  L += tileSegClipLen(sg[0], sg[1], sg[2], sg[3], x0, y0, x1, y1);
-                }
-                if (L < TILE_BLANK_MM) nb++;
-                if (L < mn) mn = L;
-              }
-            }
-            return { ox: ox, oy: oy, nb: nb, mn: Math.round(mn * 100) / 100 };
-          }
-          function tileBetter(a, b) {
-            if (!b) return true;
-            if (a.nb !== b.nb) return a.nb < b.nb;
-            if (a.mn !== b.mn) return a.mn > b.mn;
-            return (a.ox + a.oy) < (b.ox + b.oy);
-          }
-          var best = scoreAt(0, 0);
-          if (best.nb > 0) {
-            // 粗い候補（各軸 41 点）を全部測り、上位 5 候補（互いに
-            // 格子 1 つ以上離れたもの）のまわりを 1mm 刻みで詰める。
-            // 「一番中身の少ないタイル」は位相に対して滑らかに変わら
-            // ないため、最良点 1 点のまわりだけでは良い配置を取り
-            // こぼすことがあり、複数候補から詰める形にしている。
-            var N = 40, stepX = exX / N, stepY = exY / N, ci, cj;
-            var coarse = [];
-            for (ci = 0; ci <= N; ci++) {
-              for (cj = 0; cj <= N; cj++) {
-                var cand = scoreAt(stepX * ci, stepY * cj);
-                coarse.push(cand);
-                if (tileBetter(cand, best)) best = cand;
-              }
-            }
-            coarse.sort(function (a, b) {
-              if (a.nb !== b.nb) return a.nb - b.nb;
-              if (a.mn !== b.mn) return b.mn - a.mn;
-              return (a.ox + a.oy) - (b.ox + b.oy);
-            });
-            var starts = [];
-            for (var si = 0; si < coarse.length && starts.length < 5; si++) {
-              var cc = coarse[si], dup = false;
-              for (var sj = 0; sj < starts.length; sj++) {
-                if (Math.abs(starts[sj].ox - cc.ox) <= stepX && Math.abs(starts[sj].oy - cc.oy) <= stepY) { dup = true; break; }
-              }
-              if (!dup) starts.push(cc);
-            }
-            for (var sk = 0; sk < starts.length; sk++) {
-              var rx0 = Math.max(0, starts[sk].ox - stepX), rx1 = Math.min(exX, starts[sk].ox + stepX);
-              var ry0 = Math.max(0, starts[sk].oy - stepY), ry1 = Math.min(exY, starts[sk].oy + stepY);
-              for (var ox2 = rx0; ox2 <= rx1; ox2 += 1) {
-                for (var oy2 = ry0; oy2 <= ry1; oy2 += 1) {
-                  var cand2 = scoreAt(ox2, oy2);
-                  if (tileBetter(cand2, best)) best = cand2;
-                }
-              }
-            }
-          }
-          grid.minX = minX - best.ox;
-          grid.minY = minY - best.oy;
-          return grid;
         }
-        function crossMark(x, y) {
-          return '<path d="M ' + f2(x - 5) + " " + f2(y) + " L " + f2(x + 5) + " " + f2(y) +
-            " M " + f2(x) + " " + f2(y - 5) + " L " + f2(x) + " " + f2(y + 5) +
-            '" stroke="#c22" stroke-width="0.4" fill="none"/>' +
-            '<circle cx="' + f2(x) + '" cy="' + f2(y) + '" r="1.6" fill="none" stroke="#c22" stroke-width="0.4"/>';
+        function patRotatePart(part) {
+          var xs = part.sa.map(function (p) { return p[0]; });
+          var ys = part.sa.map(function (p) { return p[1]; });
+          var minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
+          var minY = Math.min.apply(null, ys), maxY = Math.max.apply(null, ys);
+          function R(p) { return [f2(p[1] - minY + minX), f2(maxX - p[0] + minY)]; }
+          var q = {};
+          for (var key in part) q[key] = part[key];
+          q.pts = part.pts.map(R);
+          q.sa = part.sa.map(R);
+          var cc = R([part.cx, part.cy]); q.cx = cc[0]; q.cy = cc[1];
+          q.extra = patRotateExtra(part.extra || "", minX, maxX, minY);
+          var dm = String(part.dim || "").match(/^([0-9.]+)×([0-9.]+)cm$/);
+          if (dm) q.dim = dm[2] + "×" + dm[1] + "cm";
+          return q;
         }
+        function patPrintOrient(part) {
+          var g0 = tileGrid(part);
+          var rp = patRotatePart(part);
+          var g1 = tileGrid(rp);
+          function key(g, rot) { return [(g.cols === 1 ? 0 : 1), g.total, rot ? 1 : 0]; }
+          var s0 = key(g0, false), s1 = key(g1, true);
+          var better = s1[0] < s0[0] || (s1[0] === s0[0] && (s1[1] < s0[1] || (s1[1] === s0[1] && s1[2] < s0[2])));
+          return better ? { part: rp, grid: g1, rotated: true } : { part: part, grid: g0, rotated: false };
+        }
+
         // ---------- 印刷の補正（r52） ----------
         // プリンタによっては、倍率100%（実際のサイズ）で印刷しても
         // 全体が縮んで出る（校正マス50mmが実測47mmなど。余白なし設定
@@ -11808,9 +11739,11 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
           var corrMm = patCorrMm();
           var corrK = corrMm ? 50 / corrMm : 1;
           var parts = corrMm ? cp.parts.map(function (p) { return patScaledPart(p, corrK); }) : cp.parts;
-          var grids = parts.map(tileGrid);
-          var layout = parts.map(function (p, i) {
-            return p.short + " " + grids[i].cols + "列×" + grids[i].rows + "段＝" + grids[i].total + "ページ";
+          var oriented = parts.map(patPrintOrient);
+          parts = oriented.map(function (o) { return o.part; });
+          var grids = oriented.map(function (o) { return o.grid; });
+          var layout = oriented.map(function (o) {
+            return o.part.short + " " + o.grid.cols + "列×" + o.grid.rows + "段＝" + o.grid.total + "ページ" + (o.rotated ? "（90°回転）" : "");
           }).join(" ／ ");
           var pages = [];
           var infoPs = cp.info.map(function (t) { return "<p>" + t + "</p>"; }).join("");
@@ -11827,7 +11760,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
             '<div class="pp-info">' + infoPs + "</div>" +
             '<svg width="' + sqBox + 'mm" height="' + sqBox + 'mm" viewBox="0 0 ' + sqBox + " " + sqBox + '" xmlns="http://www.w3.org/2000/svg"><rect x="5" y="5" width="' + f2(sqMm) + '" height="' + f2(sqMm) + '" fill="none" stroke="#000" stroke-width="0.5"/></svg>' +
             corrNote + calNote +
-            '<p class="pp-note">【貼り合わせ】ページ構成は ' + layout + ' です。同じ部位のページを番号順に並べ、重なる部分（15mm）にある赤い十字マーク同士をぴったり合わせて貼ると、実寸の型紙になります。実線が裁断線、点線が縫い線（縫い代1cm）です。</p>' +
+            '<p class="pp-note">【貼り合わせ】ページ構成は ' + layout + ' です。同じ部位のページには、そのページの担当範囲を示す赤い枠が付いています。2枚目以降のページは、左端と上端の赤い枠線に沿って余白をまっすぐ切り取り、枠同士をぴったりくっつけて並べてテープで貼ると、実寸の型紙になります。印を合わせる必要はありません。実線が裁断線、点線が縫い線（縫い代1cm）です。</p>' +
             "</div>"
           );
           parts.forEach(function (part, pi) {
@@ -11836,15 +11769,13 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
             for (var r = 0; r < g.rows; r++) {
               for (var c = 0; c < g.cols; c++) {
                 n++;
-                var x0 = g.minX + c * (TILE_W - OVERLAP);
-                var y0 = g.minY + r * (TILE_H - OVERLAP);
-                var marks = "";
-                if (c > 0) { marks += crossMark(x0 + OVERLAP / 2, y0 + 25); marks += crossMark(x0 + OVERLAP / 2, y0 + TILE_H - 25); }
-                if (c < g.cols - 1) { marks += crossMark(x0 + TILE_W - OVERLAP / 2, y0 + 25); marks += crossMark(x0 + TILE_W - OVERLAP / 2, y0 + TILE_H - 25); }
-                if (r > 0) { marks += crossMark(x0 + 25, y0 + OVERLAP / 2); marks += crossMark(x0 + TILE_W - 25, y0 + OVERLAP / 2); }
-                if (r < g.rows - 1) { marks += crossMark(x0 + 25, y0 + TILE_H - OVERLAP / 2); marks += crossMark(x0 + TILE_W - 25, y0 + TILE_H - OVERLAP / 2); }
+                var bx0 = g.minX + c * g.bandW;
+                var by0 = g.minY + r * g.bandH;
+                var x0 = bx0 - (TILE_W - g.bandW) / 2;
+                var y0 = by0 - (TILE_H - g.bandH) / 2;
+                var frame = '<rect x="' + f2(bx0) + '" y="' + f2(by0) + '" width="' + f2(g.bandW) + '" height="' + f2(g.bandH) + '" fill="none" stroke="#d33" stroke-width="0.5"/>';
                 var center = "";
-                if (part.cx > x0 && part.cx < x0 + TILE_W && part.cy > y0 && part.cy < y0 + TILE_H) {
+                if (part.cx > bx0 && part.cx < bx0 + g.bandW && part.cy > by0 && part.cy < by0 + g.bandH) {
                   center = '<text x="' + f2(part.cx) + '" y="' + f2(part.cy) + '" font-size="6" text-anchor="middle" fill="' + part.stroke + '">' + part.label + " " + part.dim + "</text>";
                 }
                 var pos = g.total > 1 ? "（" + (r + 1) + "行目・" + (c + 1) + "列目）" : "";
@@ -11854,7 +11785,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
                   '<svg width="190mm" height="268mm" viewBox="' + f2(x0) + " " + f2(y0) + ' 190 268" xmlns="http://www.w3.org/2000/svg">' +
                   '<path d="' + pathFrom(part.pts, true) + '" fill="none" stroke="#999" stroke-width="0.35" stroke-dasharray="2.2 1.8"/>' +
                   '<path d="' + pathFrom(part.sa, true) + '" fill="' + part.fill + '" fill-opacity="0.35" stroke="' + part.stroke + '" stroke-width="0.6"/>' +
-                  center + marks + (part.extra || "") + "</svg></div>"
+                  center + frame + (part.extra || "") + "</svg></div>"
                 );
               }
             }
@@ -12070,7 +12001,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-12-13-r75";
+        var BUILD_ID = "prod-2026-12-13-r76";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
