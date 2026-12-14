@@ -8340,10 +8340,10 @@ function ogBuildOwnSet(ps, chest, neck, backLen, frontMean, frontTarget, cap, pc
     const bodyFull = ogMirrorRight(bodyRight);
     if (ogSelfIntersects(bodyFull).count > 0)
       throw new Error('band geometry crossings');
-    // 裁断線: 前本体は split の縁 (帯とのつなぎ目) だけ縫い代 10mm にした
+    // 裁断線: 前本体の split の縁 (帯とのつなぎ目) は縫い代 0 (r85: 首と同じバインディングで包む)
     // 前身頃ルール。帯そのものは首リブと同じ真っ直ぐな帯で出すので、
     // ここでは帯が付く縫い目の長さ (split の全長) だけを返す。
-    const RULE_FRONT_BODY = { '首ぐり': 0.0, '肩': 10.0, '袖ぐり': 0.0, '脇辺': 10.0, '裾弧': 10.0 };
+    const RULE_FRONT_BODY = { '首ぐり': 0.0, '肩': 10.0, '袖ぐり': 0.0, '脇辺': 10.0, '裾弧': 0.0 };
     const cutBodyT = ogTrimLoops(ogCutOf({ outline: bodyFull, segs: ogFrontSegs() }, RULE_FRONT_BODY));
     if (cutBodyT.after > 0) throw new Error('band body cut crossings');
     bandGeom = { body_outline: bodyFull, cut_body: cutBodyT.pts,
@@ -8793,7 +8793,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
           var info = [
             "PINFORME 型紙（自前構築） " + titleName,
             "目標寸法（cm）: 胴 " + fmt(tgt.chest) + " / 首 " + fmt(tgt.neck) + " / 着丈 " + fmt(tgt.back) + " / 前丈 " + fmt(tgt.front),
-            "実線＝裁断線／点線＝縫い線（縫い代は自前構築のルール: 肩・脇・裾 10mm／前身頃の裾弧 10.5mm／首ぐり・袖ぐりはバインディング前提でほぼ0）",
+            (S.band ? "実線＝裁断線／点線＝縫い線（縫い代は自前構築のルール: 肩・脇・裾 10mm／前身頃の裾弧 0mm（裾リブのバインディングで包む）／首ぐり・袖ぐりはバインディング前提でほぼ0）" : "実線＝裁断線／点線＝縫い線（縫い代は自前構築のルール: 肩・脇・裾 10mm／前身頃の裾弧 10.5mm／首ぐり・袖ぐりはバインディング前提でほぼ0）"),
             "首リブの仕上がり一周 " + fmt(ribInfo.neckFin) + "cm（首の寸法）・帯幅" + fmt(ribInfo.bandMm / 10) + "cm（仕上がり幅" + fmt(ribInfo.finW) + "cm）"
           ];
           info.push("リブはパーツごとの型紙（実線＝裁断線／点線＝つなぎ目の縫い線・つなぎ代1cm×2含む／青線＝折り線）／袖口バインディングの仕上がり一周 " + fmt(ribInfo.armFin) + "cm（袖ぐり " + fmt(ribInfo.armArc) + "cm の95%）／首ぐり縫い線 " + fmt(ribInfo.neckArc) + "cm（生地の伸縮率" + fmt(pct) + "%で裁断する首ぐりの大きさ。伸ばした時の開きは " + fmt(Math.round(ni.cut_cm * (1 + pct / 100) * 100) / 100) + "cm）");
@@ -8813,7 +8813,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
             info.push("前丈は " + fmt(frontDoneCm) + "cm（帯の目標は使わず、この子の寸法そのままの作り。前身頃の採寸は " + fmt(tgt.front) + "cm）／" + waistTxtB);
           }
           if (S.band) {
-            info.push("前身頃の裾リブ（伸びの小さい生地用）: 前身頃の裾に付けるリブの帯で、首リブと同じ真っ直ぐな帯を裾のアーチに沿わせて折り返して付ける（仕上がり幅4.0cm・帯幅10.0cm×長さ" + fmt(Math.round((bandFinCm + 2.0) * 10) / 10) + "cm・帯と前身頃のつなぎ目の縫い代は10mm）。前の裾幅は " + fmt(Math.round(S.band.front_span_mm / 10 * 10) / 10) + "cm（広げた幅）で、前丈の筒は閉じた時（伸ばしていない時）の一周が " + fmt(Math.round(S.band.rest_mm / 10 * 10) / 10) + "cm（" + (opts.bandMode ? "帯の下限に寄せた寸法" : "本人の胴まわり（四捨五入）に寄せた寸法") + "）、伸ばした時の開きは " + fmt(Math.round(S.band.stretched_mm / 10 * 10) / 10) + "cm");
+            info.push("前身頃の裾リブ（伸びの小さい生地用）: 前身頃の裾に付けるリブの帯で、首リブと同じ真っ直ぐな帯を裾のアーチに沿わせて折り返して付ける（仕上がり幅4.0cm・帯幅10.0cm×長さ" + fmt(Math.round((bandFinCm + 2.0) * 10) / 10) + "cm・前身頃側に縫い代は付かない（首まわりと同じバインディングで裾の縁を包む））。前の裾幅は " + fmt(Math.round(S.band.front_span_mm / 10 * 10) / 10) + "cm（広げた幅）で、前丈の筒は閉じた時（伸ばしていない時）の一周が " + fmt(Math.round(S.band.rest_mm / 10 * 10) / 10) + "cm（" + (opts.bandMode ? "帯の下限に寄せた寸法" : "本人の胴まわり（四捨五入）に寄せた寸法") + "）、伸ばした時の開きは " + fmt(Math.round(S.band.stretched_mm / 10 * 10) / 10) + "cm");
           }
           var headNeed = margin + 18 + (info.length - 1) * 24 + 6;
           if (headH < headNeed) headH = headNeed;
@@ -8913,7 +8913,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
         function ogOwnBandLine(S, individual) {
           if (!S.band) return null;
           var finCm = Math.round(S.band.seam_len_mm / 10 * 10) / 10;
-          return "前身頃の裾リブ（伸びの小さい生地用）: 前身頃の裾に付けるリブの帯で、首リブと同じ真っ直ぐな帯を裾のアーチに沿わせて折り返して付ける（仕上がり幅4.0cm・帯幅10.0cm×長さ" + fmt(Math.round((finCm + 2.0) * 10) / 10) + "cm・帯と前身頃のつなぎ目の縫い代は10mm）。前の裾幅は " + fmt(Math.round(S.band.front_span_mm / 10 * 10) / 10) + "cm（広げた幅）で、前丈の筒は閉じた時（伸ばしていない時）の一周が " + fmt(Math.round(S.band.rest_mm / 10 * 10) / 10) + "cm（" + (individual ? "本人の胴まわり（四捨五入）に寄せた寸法" : "帯の下限に寄せた寸法") + "）、伸ばした時の開きは " + fmt(Math.round(S.band.stretched_mm / 10 * 10) / 10) + "cm";
+          return "前身頃の裾リブ（伸びの小さい生地用）: 前身頃の裾に付けるリブの帯で、首リブと同じ真っ直ぐな帯を裾のアーチに沿わせて折り返して付ける（仕上がり幅4.0cm・帯幅10.0cm×長さ" + fmt(Math.round((finCm + 2.0) * 10) / 10) + "cm・前身頃側に縫い代は付かない（首まわりと同じバインディングで裾の縁を包む））。前の裾幅は " + fmt(Math.round(S.band.front_span_mm / 10 * 10) / 10) + "cm（広げた幅）で、前丈の筒は閉じた時（伸ばしていない時）の一周が " + fmt(Math.round(S.band.rest_mm / 10 * 10) / 10) + "cm（" + (individual ? "本人の胴まわり（四捨五入）に寄せた寸法" : "帯の下限に寄せた寸法") + "）、伸ばした時の開きは " + fmt(Math.round(S.band.stretched_mm / 10 * 10) / 10) + "cm";
         }
         function ogOwnBandPart(S) {
           var finCm = Math.round(S.band.seam_len_mm / 10 * 10) / 10;
@@ -9038,7 +9038,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
           var byName = {};
           byName["後ろ身頃"] = ogLocalizePart("後ろ身頃", S.back.outline, cutB.pts);
           if (S.band) {
-            var RULE_FRONT_SL_BODY = { '首ぐり': 0.0, '肩': 10.0, '袖ぐり': 10.0, '脇辺': 10.0, '裾弧': 10.0 };
+            var RULE_FRONT_SL_BODY = { '首ぐり': 0.0, '肩': 10.0, '袖ぐり': 10.0, '脇辺': 10.0, '裾弧': 0.0 };
             var cutFB = ogTrimLoops(ogCutOf({ outline: S.band.body_outline, segs: ogFrontSegs() }, RULE_FRONT_SL_BODY));
             if (cutFB.after > 0) throw new Error("own sleeve: band body cut crossings");
             byName["前身頃"] = ogLocalizePart("前身頃", S.band.body_outline, cutFB.pts);
@@ -9057,7 +9057,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
           var info = [
             "PINFORME 型紙（自前構築） " + titleName,
             "目標寸法（cm）: 胴 " + fmt(tgt.chest) + " / 首 " + fmt(tgt.neck) + " / 着丈 " + fmt(tgt.back) + " / 前丈 " + fmt(tgt.front),
-            "実線＝裁断線／点線＝縫い線（縫い代は自前構築のルール: 肩・脇・裾 10mm／前身頃の裾弧 10.5mm／首ぐりはバインディング前提でほぼ0／袖ぐり 10mm（長袖用））",
+            (S.band ? "実線＝裁断線／点線＝縫い線（縫い代は自前構築のルール: 肩・脇・裾 10mm／前身頃の裾弧 0mm（裾リブのバインディングで包む）／首ぐりはバインディング前提でほぼ0／袖ぐり 10mm（長袖用））" : "実線＝裁断線／点線＝縫い線（縫い代は自前構築のルール: 肩・脇・裾 10mm／前身頃の裾弧 10.5mm／首ぐりはバインディング前提でほぼ0／袖ぐり 10mm（長袖用））"),
             "首リブの仕上がり一周 " + fmt(ribInfo.neckFin) + "cm（首の寸法）・帯幅" + fmt(ribInfo.bandMm / 10) + "cm（仕上がり幅" + fmt(ribInfo.finW) + "cm）"
           ];
           info.push("リブはパーツごとの型紙（実線＝裁断線／点線＝つなぎ目の縫い線・つなぎ代1cm×2含む／青線＝折り線）／袖口バインディングの仕上がり一周 " + fmt(ribInfo.armFin) + "cm（袖ぐり " + fmt(ribInfo.armArc) + "cm の95%）／首ぐり縫い線 " + fmt(ribInfo.neckArc) + "cm（生地の伸縮率" + fmt(R.pct) + "%で裁断する首ぐりの大きさ。伸ばした時の開きは " + fmt(Math.round(S.ni.cut_cm * (1 + R.pct / 100) * 100) / 100) + "cm）");
@@ -9110,7 +9110,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
           var info = [
             "PINFORME 型紙（自前構築） " + titleName,
             "目標寸法（cm）: 胴 " + fmt(tgt.chest) + " / 首 " + fmt(tgt.neck) + " / 着丈 " + fmt(tgt.back) + " / 前丈 " + fmt(tgt.front),
-            "実線＝裁断線／点線＝縫い線（縫い代は自前構築のルール: 肩・脇・裾 10mm／前身頃の裾弧 10.5mm／首ぐり・袖ぐりはバインディング前提でほぼ0）",
+            (S.band ? "実線＝裁断線／点線＝縫い線（縫い代は自前構築のルール: 肩・脇・裾 10mm／前身頃の裾弧 0mm（裾リブのバインディングで包む）／首ぐり・袖ぐりはバインディング前提でほぼ0）" : "実線＝裁断線／点線＝縫い線（縫い代は自前構築のルール: 肩・脇・裾 10mm／前身頃の裾弧 10.5mm／首ぐり・袖ぐりはバインディング前提でほぼ0）"),
             "首リブの仕上がり一周 " + fmt(ribInfo.neckFin) + "cm（首の寸法）・帯幅" + fmt(ribInfo.bandMm / 10) + "cm（仕上がり幅" + fmt(ribInfo.finW) + "cm）"
           ];
           info.push("リブはパーツごとの型紙（実線＝裁断線／点線＝つなぎ目の縫い線・つなぎ代1cm×2含む／青線＝折り線）／袖口バインディングの仕上がり一周 " + fmt(ribInfo.armFin) + "cm（袖ぐり " + fmt(ribInfo.armArc) + "cm の95%）／首ぐり縫い線 " + fmt(ribInfo.neckArc) + "cm（生地の伸縮率" + fmt(R.pct) + "%で裁断する首ぐりの大きさ。伸ばした時の開きは " + fmt(Math.round(S.ni.cut_cm * (1 + R.pct / 100) * 100) / 100) + "cm）");
@@ -12230,7 +12230,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-12-15-r84";
+        var BUILD_ID = "prod-2026-12-15-r85";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
