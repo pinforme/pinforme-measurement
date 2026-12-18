@@ -8,7 +8,7 @@
 
 <script id="pinforme-latest-version-guard">
 (function(){
-  const PINFORME_BUILD_ID="20261206-navi-v4-b54";
+  const PINFORME_BUILD_ID="20261218-navi-v4-b55";
 
   function forceFresh(reason){
     try{
@@ -2988,7 +2988,7 @@ async function pinV2SaveShipping(key){
     st.textContent = '登録できませんでした。電波の良いところで、もう一度お試しください。';
   }finally{ btn.disabled = false; }
 }
-/* ================= 試着モニターのアンケート（キー解錠後のみ・試着した子ごとに1件） =================
+/* ================= 試着モニターのアンケート（キー解錠後のみ・試着した子×サイズごとに1件） =================
    質問文・選択肢は確定済みの14問（1〜13が選択式、14が自由記述・任意）。
    保存先は public.monitor_survey（RPC経由のみ。monitor_shipping と同じ方式）。
    着用写真3枚はフォームでは受けず、DMで受け取る。 */
@@ -3027,16 +3027,20 @@ function pinV2InitSurvey(records){
     const o = document.createElement('option'); o.value = r.id; o.textContent = r.dogName ? r.dog : '名前未登録';
     sel.append(o);
   }
-  sel.onchange = ()=>pinV2LoadSurvey(records[0].customerKey, sel.value);
-  pinV2LoadSurvey(records[0].customerKey, sel.value);
+  const sizeSel = document.getElementById('surveySize');
+  const reload = ()=>pinV2LoadSurvey(records[0].customerKey, sel.value, sizeSel ? sizeSel.value : '');
+  sel.onchange = reload;
+  if(sizeSel) sizeSel.onchange = reload;
+  reload();
 }
-async function pinV2LoadSurvey(key, dogId){
+async function pinV2LoadSurvey(key, dogId, sizeLabel){
   const st = document.getElementById('surveyStatus'); if(!st) return;
   for(const q of PIN_SURVEY_QUESTIONS) document.querySelectorAll('input[name="surveyQ' + q.n + '"]').forEach(e=>e.checked = false);
   const ta = document.getElementById('surveyQ14'); if(ta) ta.value = '';
+  if(!sizeLabel){ st.textContent = 'まず「試着したサイズ」を選んでください。'; return; }
   st.textContent = '';
   try{
-    const rows = await pinRpc('get_my_monitor_survey', {p_key:key, p_dog_id:Number(dogId)});
+    const rows = await pinRpc('get_my_monitor_survey', {p_key:key, p_dog_id:Number(dogId), p_size_label:sizeLabel});
     if(rows && rows.length){
       const r = rows[0];
       for(const q of PIN_SURVEY_QUESTIONS){
@@ -3044,14 +3048,17 @@ async function pinV2LoadSurvey(key, dogId){
         if(v != null){ const el = document.querySelector('input[name="surveyQ' + q.n + '"][value="' + v + '"]'); if(el) el.checked = true; }
       }
       if(ta) ta.value = r.q14 || '';
-      st.textContent = '回答済みの内容を表示しています。変更したら「回答を送る」を押してください。';
+      st.textContent = 'SIZE' + sizeLabel + 'の回答済みの内容を表示しています。変更したら「回答を送る」を押してください。';
     }
   }catch(e){ st.textContent = ''; }
 }
 async function pinV2SaveSurvey(key){
   const st = document.getElementById('surveyStatus');
   const sel = document.getElementById('surveyDog');
-  const args = {p_key:key, p_dog_id:Number(sel.value)};
+  const sizeSel = document.getElementById('surveySize');
+  const sizeLabel = sizeSel ? sizeSel.value : '';
+  if(!sizeLabel){ st.textContent = '「試着したサイズ」を選んでください。'; return; }
+  const args = {p_key:key, p_dog_id:Number(sel.value), p_size_label:sizeLabel};
   for(const q of PIN_SURVEY_QUESTIONS){
     const el = document.querySelector('input[name="surveyQ' + q.n + '"]:checked');
     if(!el){ st.textContent = '質問' + q.n + 'が未回答です。1〜13はすべてお答えください。'; return; }
@@ -3062,7 +3069,7 @@ async function pinV2SaveSurvey(key){
   btn.disabled = true; st.textContent = '送信しています…';
   try{
     await pinRpc('save_monitor_survey', args);
-    st.textContent = '回答を送りました。ありがとうございます。いただいた内容は、「ちゃんと合う服」づくりの材料にします。';
+    st.textContent = 'SIZE' + sizeLabel + 'の回答を送りました。ありがとうございます。いただいた内容は、「ちゃんと合う服」づくりの材料にします。';
   }catch(e){
     st.textContent = '送信できませんでした。電波の良いところで、もう一度お試しください。';
   }finally{ btn.disabled = false; }
@@ -3095,8 +3102,9 @@ function pinV2OwnerMenu(records){
     <div id="v2SurveyPanel" hidden>
       <button type="button" id="v2SurveyBack">操作の選択に戻る</button>
       <h2>試着モニターのアンケート</h2>
-      <p class="note">試着モニターに選ばれた方のみ、ご回答ください。当てはまるものを選んでください（14は任意です）。着用写真3枚（正面・横・上から）は、DMでお送りください。</p>
+      <p class="note">試着モニターに選ばれた方のみ、ご回答ください。当てはまるものを選んでください（14は任意です）。2着試着された方は、サイズごとに分けてご回答ください。着用写真3枚（正面・横・上から）は、DMでお送りください。</p>
       <p><label for="surveyDog">試着した子</label><br><select id="surveyDog" style="width:100%;padding:10px;box-sizing:border-box;font-size:16px"></select></p>
+      <p><label for="surveySize">試着したサイズ</label><br><select id="surveySize" style="width:100%;padding:10px;box-sizing:border-box;font-size:16px"><option value="">選んでください</option><option value="37">SIZE37</option><option value="42">SIZE42</option><option value="48">SIZE48</option></select></p>
       <div id="surveyQuestions"></div>
       <button type="button" class="primary" id="surveySaveBtn" style="width:100%">回答を送る</button>
       <p class="note" id="surveyStatus" role="status"></p>
