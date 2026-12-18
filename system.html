@@ -12230,7 +12230,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-12-15-r85";
+        var BUILD_ID = "prod-2026-12-18-r86";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
@@ -14592,7 +14592,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
               }).join("");
               if (r.q14) lines += '<p style="margin:0 0 2px;font-size:13px">14. 気になったところがあれば、自由に教えてください（任意）：' + esc(r.q14) + '</p>';
               return '<div style="border:1px solid #e3e3e6;border-radius:10px;padding:10px 12px;margin:0 0 8px">'
-                + '<p style="margin:0 0 4px;font-size:13px"><strong>' + esc(r.dog_name || "") + '</strong>（' + esc(r.owner_name || "") + '）</p>'
+                + '<p style="margin:0 0 4px;font-size:13px"><strong>' + esc(r.dog_name || "") + '</strong>（' + esc(r.owner_name || "") + '）' + (r.size_label ? ' ・ SIZE' + esc(r.size_label) : '') + '</p>'
                 + lines
                 + '<p style="margin:4px 0 0;font-size:12px;color:#666">回答日時 ' + esc(fmtDateJa(r.updated_at)) + '</p>'
                 + "</div>";
