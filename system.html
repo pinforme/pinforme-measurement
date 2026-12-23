@@ -1699,9 +1699,9 @@
               </div>
               <div id="pat-woven-opts">
                 <label for="pat-woven-stretch">生地の伸縮率（%）</label>
-                <input type="number" id="pat-woven-stretch" value="27.4" min="0" max="60" step="0.5" inputmode="decimal">
+                <input type="text" id="pat-woven-stretch" class="pat-pad-field" value="27.4" min="0" max="60" step="0.5" inputmode="decimal" readonly>
                 <label for="pat-rib-stretch">リブ生地の伸縮率（%）</label>
-                <input type="number" id="pat-rib-stretch" value="25" min="0" max="200" step="0.5" inputmode="decimal">
+                <input type="text" id="pat-rib-stretch" class="pat-pad-field" value="25" min="0" max="200" step="0.5" inputmode="decimal" readonly>
                 <p class="hint">リブ生地の伸縮率です。25%は今使っているリブ生地（APUHOUSE 30/スパンフライス）の実測値です。別のリブ生地を使う時は、実測して差し替えてください。頭を通す時にリブは首の約1.18倍まで伸びる必要があるため、18%を下回ると警告します。</p>
                 <div class="pat-stretch-calc">
                   <label>伸縮率を測って出す</label>
@@ -1709,7 +1709,8 @@
                     元の長さ <input type="text" id="pat-stretch-base" class="pat-pad-field" value="10" inputmode="decimal" readonly> cm
                     ／ 伸ばした長さ <input type="text" id="pat-stretch-ext" class="pat-pad-field" value="" inputmode="decimal" placeholder="例：12.7" readonly> cm
                     ＝ 伸縮率 <span id="pat-stretch-result">—</span>
-                    <button type="button" id="pat-stretch-apply" class="dl-btn ghost" disabled>この値を伸縮率に入れる</button>
+                    <button type="button" id="pat-stretch-apply" class="dl-btn ghost" disabled>生地の伸縮率に入れる</button>
+                    <button type="button" id="pat-stretch-apply-rib" class="dl-btn ghost" disabled>リブ生地の伸縮率に入れる</button>
                   </div>
                   <div class="pat-pad">
                     <div class="pat-pad-row">
@@ -11569,16 +11570,19 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
         var patStretchExtEl = document.getElementById("pat-stretch-ext");
         var patStretchResultEl = document.getElementById("pat-stretch-result");
         var patStretchApplyBtn = document.getElementById("pat-stretch-apply");
+        var patStretchApplyRibBtn = document.getElementById("pat-stretch-apply-rib");
         function patStretchCalc() {
           var b = parseFloat(patStretchBaseEl.value), e = parseFloat(patStretchExtEl.value);
           if (!isFinite(b) || !isFinite(e) || b <= 0 || e < b) {
             patStretchResultEl.textContent = "—";
             patStretchApplyBtn.disabled = true;
+            if (patStretchApplyRibBtn) patStretchApplyRibBtn.disabled = true;
             return null;
           }
           var pct = Math.round(((e - b) / b * 100) * 10) / 10;
           patStretchResultEl.textContent = pct + "%";
           patStretchApplyBtn.disabled = false;
+          if (patStretchApplyRibBtn) patStretchApplyRibBtn.disabled = false;
           return pct;
         }
         if (patStretchBaseEl && patStretchExtEl && patStretchApplyBtn) {
@@ -11591,17 +11595,28 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
             if (patWovenStretchEl) patWovenStretchEl.value = pct;
             renderPattern();
           });
+          if (patStretchApplyRibBtn) {
+            patStretchApplyRibBtn.addEventListener("click", function () {
+              var pct = patStretchCalc();
+              if (pct === null) return;
+              patRibStretchPct = pct;
+              if (patRibStretchEl) patRibStretchEl.value = pct;
+              renderPattern();
+            });
+          }
         }
-        // r87: 伸縮率の計算欄（元の長さ／伸ばした長さ）は、採寸ナビの
-        // キーパッドと同じ専用パッドで入力する。入力欄は readonly で OS の
-        // キーボードは出ない。編集規則はナビの keypadPress と同じ（数字は
-        // 小数点を除いて最大4桁／小数点は1つだけ／空欄で小数点を押すと
-        // 「0.」になる／⌫ は1文字消す）。値の変更は input イベントで
-        // 知らせるので、既存の patStretchCalc と反映ボタンの流れは
-        // そのまま動く。対象は計算欄の2欄だけ（生地／リブの直接入力欄は
-        // 従来どおり）。
-        var patPadFields = [patStretchBaseEl, patStretchExtEl];
-        var patPadActiveIdx = 0;
+        // r88: 伸縮率まわりの入力欄（生地の伸縮率／リブ生地の伸縮率／
+        // 元の長さ／伸ばした長さ）は、採寸ナビのキーパッドと同じ専用
+        // パッドで入力する。入力欄は readonly で OS のキーボードは
+        // 出ない。編集規則はナビの keypadPress と同じ（数字は小数点を
+        // 除いて最大4桁／小数点は1つだけ／空欄で小数点を押すと「0.」に
+        // なる／⌫ は1文字消す）。値の変更は input イベントで知らせる
+        // ので、既存の parse ハンドラ・patStretchCalc・反映ボタンの
+        // 流れはそのまま動く。パッドの対象は画面の視覚順に4欄（生地→
+        // リブ→元の長さ→伸ばした長さ）。初期のアクティブ欄は r87 と
+        // 同じ「元の長さ」。
+        var patPadFields = [patWovenStretchEl, patRibStretchEl, patStretchBaseEl, patStretchExtEl];
+        var patPadActiveIdx = 2;
         var patPadNextBtn = document.getElementById("pat-pad-next");
         var patPadClearBtn = document.getElementById("pat-pad-clear");
         var patKeypadEl = document.getElementById("pat-keypad");
@@ -11631,9 +11646,14 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
         if (patPadNextBtn) {
           patPadNextBtn.addEventListener("click", function () {
             if (patPadActiveIdx < patPadFields.length - 1) { patPadActiveIdx++; patPadSync(); }
-            else if (patStretchApplyBtn && !patStretchApplyBtn.disabled && patStretchApplyBtn.animate) {
-              // 最後の欄ではナビと同じく、次に押すべきボタンを目立たせる。
-              patStretchApplyBtn.animate([{ transform: "scale(1)" }, { transform: "scale(1.07)" }, { transform: "scale(1)" }], { duration: 320 });
+            else {
+              // 最後の欄ではナビと同じく、次に押すべきボタン（反映ボタン
+              // 2つ）を目立たせる。
+              [patStretchApplyBtn, patStretchApplyRibBtn].forEach(function (btn) {
+                if (btn && !btn.disabled && btn.animate) {
+                  btn.animate([{ transform: "scale(1)" }, { transform: "scale(1.07)" }, { transform: "scale(1)" }], { duration: 320 });
+                }
+              });
             }
           });
         }
@@ -12529,7 +12549,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-12-22-r87";
+        var BUILD_ID = "prod-2026-12-23-r88";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
