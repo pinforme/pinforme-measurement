@@ -497,6 +497,27 @@
       }
       .dl-btn:disabled { opacity: 0.45; cursor: default; }
       .dl-btn:focus-visible { outline: 3px solid var(--tan); outline-offset: 2px; }
+      /* r87: 伸縮率の計算欄の専用パッド（採寸ナビのキーパッドと同じ流儀）。
+         入力欄は readonly にして OS のキーボードを出さず、パッドだけで編集する。
+         アクティブな入力欄はナビの .slot.active と同じ見分け方（枠色＋影）。 */
+      .pat-pad { margin-top: 10px; max-width: 360px; }
+      .pat-pad-row { display: flex; gap: 8px; margin-bottom: 8px; }
+      .pat-pad-row button {
+        flex: 1; height: 41px; font: inherit; font-weight: 700; font-size: 14.5px;
+        background: var(--card); color: var(--ink); border: 1px solid #c9c9ce; border-radius: 12px;
+        cursor: pointer; touch-action: manipulation;
+      }
+      .pat-pad-row .pat-pad-next { flex: 2 1 0; }
+      .pat-keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+      .pat-keypad button {
+        font-size: 22px; font-weight: 700; min-height: 44px; padding: 0;
+        background: #fff; border: 1px solid #c9c9ce; border-radius: 12px;
+        cursor: pointer; touch-action: manipulation;
+        display: flex; align-items: center; justify-content: center; line-height: 1;
+      }
+      .pat-keypad button:active { background: #e9e9ec; }
+      .pat-keypad button .kp-sub { font-size: 11px; font-weight: 600; color: #5a5a5e; margin-left: 5px; white-space: nowrap; }
+      .pat-pad-field.active { border-color: var(--terra); box-shadow: 0 0 0 3px rgba(0, 0, 0, .16); outline: none; }
       @media (max-width: 760px) {
         .pat-grid { grid-template-columns: 1fr; gap: 20px; }
       }
@@ -1685,10 +1706,30 @@
                 <div class="pat-stretch-calc">
                   <label>伸縮率を測って出す</label>
                   <div>
-                    元の長さ <input type="number" id="pat-stretch-base" value="10" min="1" max="100" step="0.1" inputmode="decimal"> cm
-                    ／ 伸ばした長さ <input type="number" id="pat-stretch-ext" value="" min="0" max="300" step="0.1" inputmode="decimal" placeholder="例：12.7"> cm
+                    元の長さ <input type="text" id="pat-stretch-base" class="pat-pad-field" value="10" inputmode="decimal" readonly> cm
+                    ／ 伸ばした長さ <input type="text" id="pat-stretch-ext" class="pat-pad-field" value="" inputmode="decimal" placeholder="例：12.7" readonly> cm
                     ＝ 伸縮率 <span id="pat-stretch-result">—</span>
                     <button type="button" id="pat-stretch-apply" class="dl-btn ghost" disabled>この値を伸縮率に入れる</button>
+                  </div>
+                  <div class="pat-pad">
+                    <div class="pat-pad-row">
+                      <button type="button" class="pat-pad-next" id="pat-pad-next">次の入力欄へ ›</button>
+                      <button type="button" class="pat-pad-clear" id="pat-pad-clear">全消し</button>
+                    </div>
+                    <div class="pat-keypad" id="pat-keypad">
+                      <button type="button" data-key="1">1</button>
+                      <button type="button" data-key="2">2</button>
+                      <button type="button" data-key="3">3</button>
+                      <button type="button" data-key="4">4</button>
+                      <button type="button" data-key="5">5</button>
+                      <button type="button" data-key="6">6</button>
+                      <button type="button" data-key="7">7</button>
+                      <button type="button" data-key="8">8</button>
+                      <button type="button" data-key="9">9</button>
+                      <button type="button" data-key=".">.</button>
+                      <button type="button" data-key="0">0</button>
+                      <button type="button" data-key="⌫" aria-label="1文字消す"><span>⌫</span><span class="kp-sub">1文字消す</span></button>
+                    </div>
                   </div>
                   <p class="hint">生地の横方向（胴まわり方向）に印をつけて、着せる時にかかるくらいまで伸ばして測ります。3回測って平均した値を入れてください。</p>
                 </div>
@@ -11004,7 +11045,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
           var key2 = patSizeKeyForChest(d.chest);
           if (!key2) return { noSize: true, desc: dName + "（ID " + d.id + "・" + d.breed + "） ・ 胴まわり " + fmt(d.chest) + "cm" };
           return {
-            sizeKey: key2, bandMode: false, item: patItem, legGirthUp: dogLegGirth,
+            sizeKey: key2, bandMode: false, item: patItem, dogId: d.id, legGirthUp: dogLegGirth,
             frontLeg: dogFrontLeg,
             targets: { back: d.back, chest: d.chest, neck: d.neck, front: d.front, waist: (d.waist === undefined ? null : d.waist), space: null },
             name: patBreedShort(d.breed) + " ID" + d.id + "（SIZE" + key2 + "）", file: "ID" + d.id,
@@ -11166,6 +11207,36 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
           var ps = document.getElementById("pat-print-save");
           if (ps) ps.disabled = !on;
         }
+        // r87: 印刷した型紙を切り取った後もパーツ上に残る印字（サイズ・
+        // パーツ名・伸縮率）の元データを、生成に使った条件そのままに
+        // 各セットの pattern へ付ける。幾何・寸法の計算には一切触れない
+        // （表示専用のメタデータ）。伸縮率は、その版の生成で実際に
+        // 使った値：自動計算版は入力値、自前構築の帯版は固定の 27.4、
+        // 個別版と長袖・ロンパースは入力値。OEM基準版は伸縮率換算を
+        // していないので、その旨を印字する。
+        function patAttachInk(sets, inp) {
+          var itemNames = { tank: "タンクトップ", rompers: "ロンパース", longsleeve: "長袖Tシャツ" };
+          var itemName = itemNames[inp.item] || "タンクトップ";
+          var sizeStr;
+          if (inp.bandMode && inp.band) {
+            sizeStr = (inp.band.embedded ? "SIZE " : patBreedShort(inp.breed) + " SIZE ") + inp.band.name + " (" + inp.band.lo + "-" + inp.band.hi + "cm)";
+          } else {
+            sizeStr = "個別 ID" + (inp.dogId === null || inp.dogId === undefined ? "" : inp.dogId) + "（SIZE " + inp.sizeKey + "）";
+          }
+          var line1 = itemName + " " + sizeStr;
+          Object.keys(sets).forEach(function (k) {
+            var st = sets[k];
+            if (!st || !st.pattern) return;
+            var woven = null;
+            if (k === "auto") woven = patWovenStretchPct;
+            else if (k === "inhouse") woven = inp.bandMode ? 27.4 : patWovenStretchPct;
+            else if (k === "longsleeve" || k === "rompers") woven = patWovenStretchPct;
+            st.pattern.ink = {
+              line1: line1,
+              line3: woven === null ? "OEM基準版（伸縮率換算なし）" : "生地" + fmt(woven) + "%・リブ" + fmt(patRibStretchPct) + "%"
+            };
+          });
+        }
         function patApplyOutput() {
           if (!patSets) return;
           var bk = patSets[patOutBasis] ? patOutBasis : (patSets.auto ? "auto" : (patSets.inhouse ? "inhouse" : (patSets.longsleeve ? "longsleeve" : "rompers")));
@@ -11310,6 +11381,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
             patPreview.innerHTML =
               (inp.bandMode ? "" : patDeviationNotice(inp)) +
               '<div class="pat-set"><h3>長袖Tシャツ</h3>' + sets.longsleeve.svg + "</div>";
+            patAttachInk(sets, inp);
             patApplyOutput();
             return;
           }
@@ -11344,6 +11416,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
             patPreview.innerHTML =
               (inp.bandMode ? "" : patDeviationNotice(inp)) +
               '<div class="pat-set"><h3>ロンパース</h3>' + sets.rompers.svg + "</div>";
+            patAttachInk(sets, inp);
             patApplyOutput();
             return;
           }
@@ -11427,6 +11500,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
             (sets.auto ? '<div class="pat-set"><h3>型紙（生地の伸縮率' + patWovenStretchPct + '%で自動計算）</h3>' + sets.auto.svg + "</div>" : "") +
             (sets.inhouse ? '<div class="pat-set"><h3>自前構築</h3>' + sets.inhouse.svg + "</div>" : "") +
             (sets.oem ? '<div class="pat-set"><h3>OEM基準版</h3>' + sets.oem.svg + "</div>" : "");
+          patAttachInk(sets, inp);
           patApplyOutput();
         }
 
@@ -11518,6 +11592,60 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
             renderPattern();
           });
         }
+        // r87: 伸縮率の計算欄（元の長さ／伸ばした長さ）は、採寸ナビの
+        // キーパッドと同じ専用パッドで入力する。入力欄は readonly で OS の
+        // キーボードは出ない。編集規則はナビの keypadPress と同じ（数字は
+        // 小数点を除いて最大4桁／小数点は1つだけ／空欄で小数点を押すと
+        // 「0.」になる／⌫ は1文字消す）。値の変更は input イベントで
+        // 知らせるので、既存の patStretchCalc と反映ボタンの流れは
+        // そのまま動く。対象は計算欄の2欄だけ（生地／リブの直接入力欄は
+        // 従来どおり）。
+        var patPadFields = [patStretchBaseEl, patStretchExtEl];
+        var patPadActiveIdx = 0;
+        var patPadNextBtn = document.getElementById("pat-pad-next");
+        var patPadClearBtn = document.getElementById("pat-pad-clear");
+        var patKeypadEl = document.getElementById("pat-keypad");
+        function patPadSync() {
+          patPadFields.forEach(function (el, i) {
+            if (el) el.classList.toggle("active", i === patPadActiveIdx);
+          });
+        }
+        function patPadPress(key) {
+          var inp = patPadFields[patPadActiveIdx];
+          if (!inp) return;
+          var v = inp.value || "";
+          if (key === "⌫") { v = v.slice(0, -1); }
+          else if (key === ".") { if (v.indexOf(".") < 0) v = (v === "" ? "0" : v) + "."; }
+          else { if (v.replace(".", "").length >= 4) return; v += key; }
+          inp.value = v;
+          inp.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        patPadFields.forEach(function (el, i) {
+          if (el) el.addEventListener("click", function () { patPadActiveIdx = i; patPadSync(); });
+        });
+        if (patKeypadEl) {
+          patKeypadEl.querySelectorAll("button").forEach(function (btn) {
+            btn.addEventListener("click", function () { patPadPress(btn.dataset.key); });
+          });
+        }
+        if (patPadNextBtn) {
+          patPadNextBtn.addEventListener("click", function () {
+            if (patPadActiveIdx < patPadFields.length - 1) { patPadActiveIdx++; patPadSync(); }
+            else if (patStretchApplyBtn && !patStretchApplyBtn.disabled && patStretchApplyBtn.animate) {
+              // 最後の欄ではナビと同じく、次に押すべきボタンを目立たせる。
+              patStretchApplyBtn.animate([{ transform: "scale(1)" }, { transform: "scale(1.07)" }, { transform: "scale(1)" }], { duration: 320 });
+            }
+          });
+        }
+        if (patPadClearBtn) {
+          patPadClearBtn.addEventListener("click", function () {
+            var inp = patPadFields[patPadActiveIdx];
+            if (!inp) return;
+            inp.value = "";
+            inp.dispatchEvent(new Event("input", { bubbles: true }));
+          });
+        }
+        patPadSync();
         document.getElementById("dist-breed-select").addEventListener("change", function () {
           distBreed = this.value || null;
           renderStats();
@@ -11963,6 +12091,149 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
           q.extra = patScaleExtra(part.extra || "", k);
           return q;
         }
+        // r87: パーツ本体（縫い線の内側）に収まる印字位置を探す。
+        // 縫い線のポリゴン（part.pts）を水平に走査し、各行で内側の
+        // 区間を求め、3行の文字列ブロックが縫い線をはみ出さない
+        // （左右に 1.5mm の余裕）置き場所を、大きいフォントから順に
+        // 探す。既存の中央ラベル（label + dim）の範囲はなるべく避ける。
+        // 形・寸法は変えず、文字だけを置く。
+        function patInkSegAt(pts, y) {
+          var xs = [];
+          for (var i = 0; i < pts.length; i++) {
+            var a = pts[i], b = pts[(i + 1) % pts.length];
+            if ((a[1] > y) !== (b[1] > y)) {
+              xs.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
+            }
+          }
+          xs.sort(function (p, q) { return p - q; });
+          var segs = [];
+          for (var j = 0; j + 1 < xs.length; j += 2) segs.push([xs[j], xs[j + 1]]);
+          return segs;
+        }
+        function patInkEstW(str, fs) {
+          var w = 0;
+          for (var i = 0; i < str.length; i++) w += (str.charCodeAt(i) > 255 ? fs : fs * 0.55);
+          return w;
+        }
+        function patInkEsc(str) {
+          return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        }
+        function patInkLayout(pts, lines, obstacle) {
+          if (!pts || pts.length < 3) return null;
+          var minY = Infinity, maxY = -Infinity;
+          pts.forEach(function (p) { if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1]; });
+          var midY = (minY + maxY) / 2;
+          var scan = [];
+          for (var y = minY + 1; y < maxY; y += 2) {
+            var segs = patInkSegAt(pts, y);
+            if (!segs.length) continue;
+            var best = segs[0];
+            for (var si2 = 1; si2 < segs.length; si2++) { if (segs[si2][1] - segs[si2][0] > best[1] - best[0]) best = segs[si2]; }
+            scan.push({ y: y, a: best[0], b: best[1] });
+          }
+          if (!scan.length) return null;
+          function segNear(yy) {
+            var bk = null, bd = Infinity;
+            for (var k = 0; k < scan.length; k++) { var d = Math.abs(scan[k].y - yy); if (d < bd) { bd = d; bk = scan[k]; } }
+            return bd <= 2.6 ? bk : null;
+          }
+          var sizes = [5.2, 4.6, 4.0, 3.5, 3.1];
+          for (var respect = 1; respect >= 0; respect--) {
+            for (var si = 0; si < sizes.length; si++) {
+              var fs = sizes[si];
+              var W = 0;
+              lines.forEach(function (t) { W = Math.max(W, patInkEstW(t, fs)); });
+              var lh = fs * 1.5, L = lines.length;
+              var blockH = lh * (L - 1) + fs;
+              var cands = scan.slice().sort(function (p, q) { return Math.abs(p.y - midY) - Math.abs(q.y - midY); });
+              for (var ci = 0; ci < cands.length; ci++) {
+                var cy = cands[ci].y, cx = (cands[ci].a + cands[ci].b) / 2;
+                var x0 = cx - W / 2, x1 = cx + W / 2, ok = true;
+                for (var li = 0; li < L; li++) {
+                  var sg = segNear(cy + (li - (L - 1) / 2) * lh);
+                  if (!sg || x0 < sg.a + 1.5 || x1 > sg.b - 1.5) { ok = false; break; }
+                }
+                if (!ok) continue;
+                if (respect && obstacle) {
+                  var by0 = cy - blockH / 2, by1 = cy + blockH / 2;
+                  if (x0 < obstacle.x1 && x1 > obstacle.x0 && by0 < obstacle.y1 && by1 > obstacle.y0) continue;
+                }
+                var ys = [];
+                for (var li2 = 0; li2 < L; li2++) ys.push(cy + (li2 - (L - 1) / 2) * lh + fs * 0.35);
+                return { x: cx, ys: ys, fs: fs };
+              }
+            }
+          }
+          return null;
+        }
+        // r87: 細い帯状パーツ（バインディング・リブ等）向けの回転印字。
+        // 横向きの3行ブロックが縫い線内に収まらないパーツでは、帯の
+        // 長手方向に沿って文字を90°回して印字する。座標を入れ替えた
+        // 空間（x＝元のy方向＝帯の長手、y＝元のx方向＝帯の幅）で
+        // patInkLayout と同じ走査を行い、置き場所を探す。既存の中央
+        // ラベル（障害物）の範囲は、長手方向へずらして避ける候補も
+        // 試す。フォント候補と3行の内容は横向き版と同じで、欠かさない。
+        // 戻り値 {rot:true, u, vs, fs}: u は帯の長手方向の中心位置
+        // （元のy）、vs は各行のベースライン位置（元のx）。
+        function patInkLayoutRot(pts, lines, obstacle) {
+          if (!pts || pts.length < 3) return null;
+          var tp = pts.map(function (p) { return [p[1], p[0]]; });
+          var ob = obstacle ? { x0: obstacle.y0, x1: obstacle.y1, y0: obstacle.x0, y1: obstacle.x1 } : null;
+          var minY = Infinity, maxY = -Infinity;
+          tp.forEach(function (p) { if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1]; });
+          var midY = (minY + maxY) / 2;
+          var scan = [];
+          for (var y = minY + 1; y < maxY; y += 2) {
+            var segs = patInkSegAt(tp, y);
+            if (!segs.length) continue;
+            var best = segs[0];
+            for (var si2 = 1; si2 < segs.length; si2++) { if (segs[si2][1] - segs[si2][0] > best[1] - best[0]) best = segs[si2]; }
+            scan.push({ y: y, a: best[0], b: best[1] });
+          }
+          if (!scan.length) return null;
+          function segNear(yy) {
+            var bk = null, bd = Infinity;
+            for (var k = 0; k < scan.length; k++) { var d = Math.abs(scan[k].y - yy); if (d < bd) { bd = d; bk = scan[k]; } }
+            return bd <= 2.6 ? bk : null;
+          }
+          var sizes = [5.2, 4.6, 4.0, 3.5, 3.1];
+          for (var respect = 1; respect >= 0; respect--) {
+            for (var si = 0; si < sizes.length; si++) {
+              var fs = sizes[si];
+              var W = 0;
+              lines.forEach(function (t) { W = Math.max(W, patInkEstW(t, fs)); });
+              var lh = fs * 1.5, L = lines.length;
+              var blockH = lh * (L - 1) + fs;
+              var cands = scan.slice().sort(function (p, q) { return Math.abs(p.y - midY) - Math.abs(q.y - midY); });
+              for (var ci = 0; ci < cands.length; ci++) {
+                var cy = cands[ci].y;
+                var lo = -Infinity, hi = Infinity, ok = true;
+                for (var li = 0; li < L; li++) {
+                  var sg = segNear(cy + (li - (L - 1) / 2) * lh);
+                  if (!sg) { ok = false; break; }
+                  if (sg.a + 1.5 > lo) lo = sg.a + 1.5;
+                  if (sg.b - 1.5 < hi) hi = sg.b - 1.5;
+                }
+                if (!ok || hi - lo < W) continue;
+                var centers = [(lo + hi) / 2];
+                if (respect && ob) { centers.push(ob.x0 - W / 2 - 1.5); centers.push(ob.x1 + W / 2 + 1.5); }
+                centers.push(lo + W / 2); centers.push(hi - W / 2);
+                for (var ui = 0; ui < centers.length; ui++) {
+                  var u = centers[ui], x0 = u - W / 2, x1 = u + W / 2;
+                  if (x0 < lo || x1 > hi) continue;
+                  if (respect && ob) {
+                    var by0 = cy - blockH / 2, by1 = cy + blockH / 2;
+                    if (x0 < ob.x1 && x1 > ob.x0 && by0 < ob.y1 && by1 > ob.y0) continue;
+                  }
+                  var vs = [];
+                  for (var li2 = 0; li2 < L; li2++) vs.push(cy + (li2 - (L - 1) / 2) * lh + fs * 0.35);
+                  return { rot: true, u: u, vs: vs, fs: fs };
+                }
+              }
+            }
+          }
+          return null;
+        }
         function buildPrintHTML() {
           var cp = currentPattern;
           var corrMm = patCorrMm();
@@ -11994,6 +12265,34 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
           );
           parts.forEach(function (part, pi) {
             var g = grids[pi];
+            // r87: 切り取ってもパーツ上に残る印字（サイズ／パーツ名／
+            // 伸縮率）。縫い線の内側に収まる位置を patInkLayout で探し、
+            // 全タイルに同じ文字を描く（枠で切り分けても、貼り合わせた
+            // 型紙の上に全文が残る）。既存の中央ラベルは従来どおり。
+            var inkSvg = "";
+            if (cp.ink) {
+              var inkLines = [cp.ink.line1, part.short, cp.ink.line3];
+              var obW = patInkEstW((part.label || "") + " " + (part.dim || ""), 6);
+              var ob = { x0: part.cx - obW / 2 - 1, x1: part.cx + obW / 2 + 1, y0: part.cy - 6.5, y1: part.cy + 2 };
+              var lay = patInkLayout(part.pts, inkLines, ob);
+              if (!lay) lay = patInkLayoutRot(part.pts, inkLines, ob);
+              if (lay && lay.rot) {
+                // 帯の長手方向に沿う回転印字（rotate(-90) で、パーツが
+                // 印刷用に回転される前の向き＝画面ラベルの読み方向と
+                // そろえる）。各行を、その行のベースライン位置（元のx）
+                // と長手方向の中心（元のy）を中心に回して描く。
+                inkSvg = "";
+                for (var inkRi = 0; inkRi < inkLines.length; inkRi++) {
+                  inkSvg += '<text transform="rotate(-90 ' + f2(lay.vs[inkRi]) + " " + f2(lay.u) + ')" x="' + f2(lay.vs[inkRi]) + '" y="' + f2(lay.u) + '" font-size="' + lay.fs + '" text-anchor="middle" fill="' + part.stroke + '">' + patInkEsc(inkLines[inkRi]) + "</text>";
+                }
+              } else if (lay) {
+                inkSvg = '<text font-size="' + lay.fs + '" text-anchor="middle" fill="' + part.stroke + '">';
+                for (var inkLi = 0; inkLi < inkLines.length; inkLi++) {
+                  inkSvg += '<tspan x="' + f2(lay.x) + '" y="' + f2(lay.ys[inkLi]) + '">' + patInkEsc(inkLines[inkLi]) + "</tspan>";
+                }
+                inkSvg += "</text>";
+              }
+            }
             var n = 0;
             for (var r = 0; r < g.rows; r++) {
               for (var c = 0; c < g.cols; c++) {
@@ -12014,7 +12313,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
                   '<svg width="190mm" height="268mm" viewBox="' + f2(x0) + " " + f2(y0) + ' 190 268" xmlns="http://www.w3.org/2000/svg">' +
                   '<path d="' + pathFrom(part.pts, true) + '" fill="none" stroke="#999" stroke-width="0.35" stroke-dasharray="2.2 1.8"/>' +
                   '<path d="' + pathFrom(part.sa, true) + '" fill="' + part.fill + '" fill-opacity="0.35" stroke="' + part.stroke + '" stroke-width="0.6"/>' +
-                  center + frame + (part.extra || "") + "</svg></div>"
+                  center + frame + inkSvg + (part.extra || "") + "</svg></div>"
                 );
               }
             }
@@ -12230,7 +12529,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-12-18-r86";
+        var BUILD_ID = "prod-2026-12-22-r87";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
