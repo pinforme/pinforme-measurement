@@ -8004,13 +8004,18 @@ function ogPchipFn(xs, ys) {
            (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h[i] * m[i + 1];
   };
 }
+// r86 (2026-12-25 決定): 内貼りの仕上がり幅はアーチ全域で一律この値 (mm)。
+// 元の幅プロファイル (12〜17.5mm 変動) は OEM 型紙データの再現だったが、
+// OEM 縫い上がり実物の実測 (全域 10mm) と前身頃側の繋がりの確認から、
+// 実物基準の 10mm 一定に作り直した。
+const OG_FACING_WIDTH_MM = 10.0;
 function ogBuildFacing(backOutline, size) {
   const prof = OG_PARAMS.FACING_PROF[size];
   const wgrid = prof.wgrid;
   const pairs = Object.keys(wgrid).map(k => [Number(k), wgrid[k]]).sort((a, b) => a[0] - b[0]);
   const dg = pairs.map(p => p[0]);
   const wg = pairs.map(p => p[1]);
-  function wOf(d) { if (Math.abs(d) >= dg[dg.length - 1]) return 0.0; return ogInterp(dg, wg, d); }
+  function wOf(d) { if (Math.abs(d) >= dg[dg.length - 1]) return 0.0; return OG_FACING_WIDTH_MM; }
   const out = backOutline.map(p => [p[0], p[1]]);
   const closed = out.concat([out[0]]);
   const cum = ogCumlenOpen(closed);
@@ -8030,12 +8035,18 @@ function ogBuildFacing(backOutline, size) {
   let cx = [], cy = [];
   if (tap) { cx = tap.s_mm.map(Number); cy = tap.w_mm.map(v => (v === null || v === undefined) ? 0.0 : Number(v)); }
   else { cx = [0.0, 20.0]; cy = [0.0, 15.0]; }
+  // r86: テーパーは元の相対形状のまま、ピークが仕上がり幅 (10mm) に
+  // なるよう一律に縮める。元の実測にある頂点後の僅かな下がりは
+  // 累積最大で均し、0→10mm の単調な立ち上がりにする。
+  const tapMax = Math.max.apply(null, cy);
+  if (tapMax > 0) { const tapK = OG_FACING_WIDTH_MM / tapMax; cy = cy.map(v => v * tapK); }
+  for (let i = 1; i < cy.length; i++) if (cy[i] < cy[i - 1]) cy[i] = cy[i - 1];
   const nTap = cx.length;
   const halfLen = prof.half_len || (dg[dg.length - 1] + 5.0);
   for (const sExt of [24.0, 28.0, 33.0, 39.0, 46.0]) {
     const dExt = halfLen - sExt;
     if (dExt > 0 && dExt < dg[dg.length - 1]) {
-      const wExt = ogInterp(dg, wg, dExt);
+      const wExt = wOf(dExt); // r86: 拡張点も一律幅 (10mm) にそろえる
       if (wExt > 0) { cx.push(sExt); cy.push(wExt); }
     }
   }
@@ -8141,7 +8152,7 @@ function ogBuildFacing(backOutline, size) {
   widths.push(10.0);
   for (let i = 0; i < loop.length - no - 1; i++) widths.push(10.0);
   widths.push(10.0);
-  const cut = ogMiterOffset(loop, widths, 3.0);
+  const cut = ogMiterOffset(loop, widths, 12); // r87: 先端は2本の仕上がり線の延長交点まで届かせる (3.0 では幅10mm化で先端がベベル化したため上限を引き上げ)
   return { loop: loop, outer: outer, inner: innerF, meas: meas, cut: cut,
            cut_cross: ogSelfIntersects(cut).count };
 }
@@ -12254,6 +12265,138 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
           }
           return null;
         }
+        // r90改訂2: 内貼り（幅10mmの曲がった帯）向けの曲線印字。
+        // 3行ブロックも、まっすぐな1行も帯の内側に置けない場合の最終
+        // フォールバック。帯の中心線（外側と内側の縫い線の中間線）に
+        // 沿って、1行の文字を1文字ずつ中心線上に回転配置する。
+        // 配置は帯の弧の中央を中心に左右対称。フォントは最小下限の
+        // 3.1mm 固定（下げない）。全文字の外形枠の四隅が縫い線の
+        // 内側に 0.5mm 以上の余裕で収まる場合だけ採用し、収まら
+        // なければ null（印字なし）を返す。中央ラベルは帯の内側では
+        // なくU字の内空にあるため、障害物としては扱わない。
+        // 内貼りの縫い線ループは「外側チェーン＋内側チェーンの逆順」
+        // で作られており、両チェーンの共有点（先端）が添字 0 と
+        // 添字 n/2 にある。ここではその構造で2チェーンに分け、
+        // 弧長で等分した点同士の中点を中心線とする。
+        // 戻り値 {curve:true, fs, chars:[{x, y, a, ch}]}: x, y は
+        // 各文字のベースライン中心、a は中心線の接線方向（度）。
+        function patInkLayoutCurve(pts, text) {
+          if (!pts || pts.length < 8 || !text) return null;
+          var n = pts.length;
+          if (n % 2 !== 0) return null;
+          var half = n / 2;
+          var chainA = pts.slice(0, half + 1);
+          var chainB = [pts[0]];
+          for (var bi = n - 1; bi >= half; bi--) chainB.push(pts[bi]);
+          function d2(a, b) { var dx = a[0] - b[0], dy = a[1] - b[1]; return dx * dx + dy * dy; }
+          if (d2(chainA[0], chainB[0]) > 0.01 || d2(chainA[half], chainB[half]) > 0.01) return null;
+          function chainLen(ch) { var L = 0; for (var i = 1; i < ch.length; i++) L += Math.sqrt(d2(ch[i - 1], ch[i])); return L; }
+          var lenA = chainLen(chainA), lenB = chainLen(chainB);
+          if (lenA < 150 || lenB < 150) return null;
+          var lr = lenA / lenB;
+          if (lr < 0.8 || lr > 1.25) return null;
+          var inner = lenA < lenB ? chainA : chainB;
+          function resample(ch, N) {
+            var cum = [0];
+            for (var i = 1; i < ch.length; i++) cum.push(cum[i - 1] + Math.sqrt(d2(ch[i - 1], ch[i])));
+            var tot = cum[cum.length - 1], out = [], seg = 1;
+            for (var k = 0; k <= N; k++) {
+              var s = tot * k / N;
+              while (seg < cum.length - 1 && cum[seg] < s) seg++;
+              var s0 = cum[seg - 1], s1 = cum[seg];
+              var t = s1 > s0 ? (s - s0) / (s1 - s0) : 0;
+              out.push([ch[seg - 1][0] + (ch[seg][0] - ch[seg - 1][0]) * t,
+                        ch[seg - 1][1] + (ch[seg][1] - ch[seg - 1][1]) * t]);
+            }
+            return out;
+          }
+          function norm(x, y) { var L = Math.hypot(x, y) || 1; return [x / L, y / L]; }
+          var N = 400;
+          var rA = resample(chainA, N), rB = resample(chainB, N);
+          var mid = [];
+          for (var mi = 0; mi <= N; mi++) mid.push([(rA[mi][0] + rB[mi][0]) / 2, (rA[mi][1] + rB[mi][1]) / 2]);
+          var cum = [0];
+          for (var ci = 1; ci <= N; ci++) cum.push(cum[ci - 1] + Math.sqrt(d2(mid[ci - 1], mid[ci])));
+          var Lc = cum[N];
+          function atArc(s) {
+            if (s <= 0) return { p: mid[0], t: norm(mid[1][0] - mid[0][0], mid[1][1] - mid[0][1]) };
+            if (s >= Lc) return { p: mid[N], t: norm(mid[N][0] - mid[N - 1][0], mid[N][1] - mid[N - 1][1]) };
+            var lo = 0, hi = N;
+            while (hi - lo > 1) { var mm = (lo + hi) >> 1; if (cum[mm] <= s) lo = mm; else hi = mm; }
+            var t = (s - cum[lo]) / Math.max(1e-9, cum[lo + 1] - cum[lo]);
+            return { p: [mid[lo][0] + (mid[lo + 1][0] - mid[lo][0]) * t, mid[lo][1] + (mid[lo + 1][1] - mid[lo][1]) * t],
+                     t: norm(mid[lo + 1][0] - mid[lo][0], mid[lo + 1][1] - mid[lo][1]) };
+          }
+          // 進行方向のそろえ方: 印刷した紙の上で文字が逆さに
+          // ならないよう、弧の中央で文字の上方向が紙の上向きに
+          // なる向きを正とする（中央の接線が紙の右向きなら正）。
+          // 接線がほぼ縦向きで決められない場合だけ、文字の上
+          // 方向が内側チェーンを向く向きを正とする。
+          var midInfo = atArc(Lc / 2);
+          var bestD = Infinity, nearIn = null;
+          for (var ni = 0; ni < inner.length; ni++) { var dd = d2(midInfo.p, inner[ni]); if (dd < bestD) { bestD = dd; nearIn = inner[ni]; } }
+          if (!nearIn) return null;
+          var upDot = midInfo.t[1] * (nearIn[0] - midInfo.p[0]) - midInfo.t[0] * (nearIn[1] - midInfo.p[1]);
+          var needFlip;
+          if (midInfo.t[0] > 0.2) needFlip = false;
+          else if (midInfo.t[0] < -0.2) needFlip = true;
+          else needFlip = upDot < 0;
+          if (needFlip) {
+            mid.reverse();
+            cum = [0];
+            for (var ri = 1; ri <= N; ri++) cum.push(cum[ri - 1] + Math.sqrt(d2(mid[ri - 1], mid[ri])));
+          }
+          var fs = 3.1;
+          function adv(ch) { return ch.charCodeAt(0) > 255 ? fs : fs * 0.55; }
+          var chars = String(text).split("");
+          var W = 0;
+          chars.forEach(function (ch) { W += adv(ch); });
+          if (W > Lc - 30) return null;
+          function inPoly(p) {
+            var inside = false;
+            for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+              var xi = pts[i][0], yi = pts[i][1], xj = pts[j][0], yj = pts[j][1];
+              if ((yi > p[1]) !== (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) inside = !inside;
+            }
+            return inside;
+          }
+          function distToPoly(p) {
+            var best = Infinity;
+            for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+              var ax = pts[j][0], ay = pts[j][1], bx = pts[i][0], by = pts[i][1];
+              var dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+              var t = L2 > 0 ? ((p[0] - ax) * dx + (p[1] - ay) * dy) / L2 : 0;
+              t = Math.max(0, Math.min(1, t));
+              var ex = ax + dx * t - p[0], ey = ay + dy * t - p[1];
+              var d = ex * ex + ey * ey;
+              if (d < best) best = d;
+            }
+            return Math.sqrt(best);
+          }
+          var sPos = (Lc - W) / 2;
+          var out = [];
+          for (var ki = 0; ki < chars.length; ki++) {
+            var a = adv(chars[ki]);
+            var info = atArc(sPos + a / 2);
+            var P = info.p, T = info.t;
+            var up = [T[1], -T[0]];
+            var bx = P[0] - up[0] * 0.35 * fs, by = P[1] - up[1] * 0.35 * fs;
+            var hw = a / 2 + 0.3, upE = 0.55 * fs, dnE = 0.75 * fs;
+            var corners = [
+              [P[0] + T[0] * hw + up[0] * upE, P[1] + T[1] * hw + up[1] * upE],
+              [P[0] - T[0] * hw + up[0] * upE, P[1] - T[1] * hw + up[1] * upE],
+              [P[0] + T[0] * hw - up[0] * dnE, P[1] + T[1] * hw - up[1] * dnE],
+              [P[0] - T[0] * hw - up[0] * dnE, P[1] - T[1] * hw - up[1] * dnE]
+            ];
+            for (var qi = 0; qi < 4; qi++) {
+              if (!inPoly(corners[qi]) || distToPoly(corners[qi]) < 0.5) return null;
+            }
+            if (distToPoly(P) < fs * 0.5) return null;
+            out.push({ x: bx, y: by, a: Math.atan2(T[1], T[0]) * 180 / Math.PI, ch: chars[ki] });
+            sPos += a;
+          }
+          return { curve: true, fs: fs, chars: out };
+        }
         function buildPrintHTML() {
           var cp = currentPattern;
           var corrMm = patCorrMm();
@@ -12296,7 +12439,32 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
               var ob = { x0: part.cx - obW / 2 - 1, x1: part.cx + obW / 2 + 1, y0: part.cy - 6.5, y1: part.cy + 2 };
               var lay = patInkLayout(part.pts, inkLines, ob);
               if (!lay) lay = patInkLayoutRot(part.pts, inkLines, ob);
-              if (lay && lay.rot) {
+              if (!lay && part.short === "後ろ裾内貼り") {
+                // r90改訂: 内貼りは幅10mmで3行ブロックが収まらないため、
+                // 3行配置が付かない場合に限り、3項目を横1行に並べた
+                // 印字を試す。文言は3行の表記をそのまま空白で連結し、
+                // 配置判定とフォントの下限は既存の機構のままにする。
+                var inkOne = [inkLines.join(" ")];
+                lay = patInkLayout(part.pts, inkOne, ob);
+                if (!lay) lay = patInkLayoutRot(part.pts, inkOne, ob);
+                if (!lay) {
+                  // r90改訂2: まっすぐな1行も置けない場合は、帯の
+                  // 中心線に沿わせた曲線印字を試す（最終フォール
+                  // バック。試行順序は 3行→1行→曲線1行）。
+                  lay = patInkLayoutCurve(part.pts, inkOne[0]);
+                }
+                if (lay) inkLines = inkOne;
+              }
+              if (lay && lay.curve) {
+                // r90改訂2: 帯の中心線に沿う曲線印字。1文字ずつ、
+                // その位置の接線方向へ回して描く（全タイルに同じ
+                // 文字を描くため、貼り合わせた型紙の上に全文が残る）。
+                inkSvg = "";
+                for (var inkCi = 0; inkCi < lay.chars.length; inkCi++) {
+                  var cch = lay.chars[inkCi];
+                  inkSvg += '<text transform="rotate(' + f2(cch.a) + " " + f2(cch.x) + " " + f2(cch.y) + ')" x="' + f2(cch.x) + '" y="' + f2(cch.y) + '" font-size="' + lay.fs + '" text-anchor="middle" fill="' + part.stroke + '">' + patInkEsc(cch.ch) + "</text>";
+                }
+              } else if (lay && lay.rot) {
                 // 帯の長手方向に沿う回転印字（rotate(-90) で、パーツが
                 // 印刷用に回転される前の向き＝画面ラベルの読み方向と
                 // そろえる）。各行を、その行のベースライン位置（元のx）
@@ -12549,7 +12717,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-12-23-r88";
+        var BUILD_ID = "prod-2026-12-25-r90";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
