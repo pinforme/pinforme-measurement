@@ -8606,140 +8606,164 @@ function ogPgrMinDistOutline(p, P) {
   for (let i = 0; i < P.length; i++) best = Math.min(best, ogPgrPtSegDist(p, P[i], P[(i + 1) % P.length]));
   return best;
 }
-function ogBuildRompersOwn(backOutline, backCut, legGirthUpCm) {
+function ogBuildRompersOwn(backOutline, backCut, legGirthUpCm, legRibLowCm, legSegsCm) {
   if (legGirthUpCm === null || legGirthUpCm === undefined || !isFinite(Number(legGirthUpCm))) return null;
-  const PC = ogPgrConsts();
+  if (!legSegsCm || !isFinite(Number(legSegsCm.l1)) || !isFinite(Number(legSegsCm.l2)) || !isFinite(Number(legSegsCm.l3))) return null;
   const B = ogDropDup(backOutline.map(p => [p[0], p[1]]));
   const Bcut = ogDropDup(backCut.map(p => [p[0], p[1]]));
-  const SAorig = B.map(p => ogPgrMinDistOutline(p, Bcut));
   const OPEN_W = (Number(legGirthUpCm) + OG_PGR_EASE_CM) * 10;
-  const neckc = B[0], hemc = B[402];
-  const axis = ogPgrUnit([hemc[0] - neckc[0], hemc[1] - neckc[1]]);
-  const perp = [axis[1], -axis[0]];
-  function uv(p) { const vx = p[0] - neckc[0], vy = p[1] - neckc[1]; return [vx * axis[0] + vy * axis[1], vx * perp[0] + vy * perp[1]]; }
-  function fromUv(u, w) { return [neckc[0] + u * axis[0] + w * perp[0], neckc[1] + u * axis[1] + w * perp[1]]; }
-  function dirFromUv(du, dw) { return [axis[0] * du + perp[0] * dw, axis[1] * du + perp[1] * dw]; }
-  const CL = B[302], CR = B[502];
-  const uvCL = uv(CL), uvCR = uv(CR);
-  const uCornerMean = (uvCL[0] + uvCR[0]) / 2;
-  const vCornerMean = (Math.abs(uvCL[1]) + Math.abs(uvCR[1])) / 2;
-  const uvCLS = [uCornerMean, uvCL[1] < 0 ? -vCornerMean : vCornerMean];
-  const uvCRS = [uCornerMean, uvCR[1] < 0 ? -vCornerMean : vCornerMean];
-  const CLS = fromUv(uvCLS[0], uvCLS[1]), CRS = fromUv(uvCRS[0], uvCRS[1]);
-  const theta = OG_PGR_THETA_DEG * Math.PI / 180;
-  const uApex = uv(hemc)[0];
-  const APEX = hemc;
-  const denom = 2 * (Math.cos(theta) - OG_PGR_R4);
-  if (!(denom > 0)) return null;
-  const LEG_LEN = (uApex - uCornerMean) / denom;
-  if (!(LEG_LEN > 0) || !isFinite(LEG_LEN)) return null;
-  function dirToUv(d) { return [d[0] * axis[0] + d[1] * axis[1], d[0] * perp[0] + d[1] * perp[1]]; }
-  const sideDirLRaw = ogPgrUnit([CLS[0] - B[301][0], CLS[1] - B[301][1]]);
-  const sideOutRRaw = ogPgrUnit([B[503][0] - CRS[0], B[503][1] - CRS[1]]);
-  const dUvL = dirToUv(sideDirLRaw);
-  const dUvR = dirToUv([-sideOutRRaw[0], -sideOutRRaw[1]]);
-  const dUvAvg = ogPgrUnit([(dUvL[0] + dUvR[0]) / 2, (dUvL[1] - dUvR[1]) / 2]);
-  const sideDirL = dirFromUv(dUvAvg[0], dUvAvg[1]);
-  const sideOutRXy = dirFromUv(dUvAvg[0], -dUvAvg[1]);
-  const sideOutR = [-sideOutRXy[0], -sideOutRXy[1]];
-  function buildSide(corner, cornerUv, s, startDir) {
-    const dUv = [Math.cos(theta), s * Math.sin(theta)];
-    const dXy = dirFromUv(dUv[0], dUv[1]);
-    const MrUv = [(cornerUv[0] + uApex) / 2, cornerUv[1] / 2];
-    const MoUv = [MrUv[0] + dUv[0] * LEG_LEN, MrUv[1] + dUv[1] * LEG_LEN];
-    const Mo = fromUv(MoUv[0], MoUv[1]);
-    const perpUv = [-dUv[1], dUv[0]];
-    const e1 = [MoUv[0] + perpUv[0] * (OPEN_W / 2), MoUv[1] + perpUv[1] * (OPEN_W / 2)];
-    const e2 = [MoUv[0] - perpUv[0] * (OPEN_W / 2), MoUv[1] - perpUv[1] * (OPEN_W / 2)];
-    const OoutUv = (e1[1] * s) > (e2[1] * s) ? e1 : e2;
-    const OinUv = (e1[1] * s) > (e2[1] * s) ? e2 : e1;
-    const Oout = fromUv(OoutUv[0], OoutUv[1]), Oin = fromUv(OinUv[0], OinUv[1]);
-    const mrXy = fromUv(MrUv[0], MrUv[1]);
-    const clMid = [(mrXy[0] + Mo[0]) / 2, (mrXy[1] + Mo[1]) / 2];
-    const Lco = Math.hypot(Oout[0] - corner[0], Oout[1] - corner[1]);
-    const outerCubic = ogPgrResampleArclen(ogPgrCubic(corner,
-      [corner[0] + startDir[0] * (0.35 * Lco), corner[1] + startDir[1] * (0.35 * Lco)],
-      [Oout[0] - dXy[0] * (0.35 * Lco), Oout[1] - dXy[1] * (0.35 * Lco)], Oout), 41);
-    const outerProf = ogPgrBuildEdgeChord(corner, Oout, clMid, PC.S_OUT, PC.OUT, LEG_LEN, PC.TAUS);
-    const outer = ogPgrBlend(outerCubic, outerProf);
-    const Lci = Math.hypot(Oin[0] - APEX[0], Oin[1] - APEX[1]);
-    const vdir = dirFromUv(0, s);
-    const innerCubic = ogPgrResampleArclen(ogPgrCubic(APEX,
-      [APEX[0] + vdir[0] * (0.40 * Lci), APEX[1] + vdir[1] * (0.40 * Lci)],
-      [Oin[0] - dXy[0] * (0.40 * Lci), Oin[1] - dXy[1] * (0.40 * Lci)], Oin), 41);
-    const innerProf = ogPgrBuildEdgeChord(APEX, Oin, clMid, PC.S_IN, PC.INN, LEG_LEN, PC.TAUS);
-    const inner = ogPgrBlend(innerCubic, innerProf);
-    return { outer: outer, Oout: Oout, Oin: Oin, inner: inner };
-  }
-  const Ls = buildSide(CLS, uvCLS, 1, sideDirL);
-  const Rs = buildSide(CRS, uvCRS, -1, [-sideOutR[0], -sideOutR[1]]);
-  const sew = [], prov = [];
-  function push(pt, pr) { sew.push([pt[0], pt[1]]); prov.push(pr); }
-  for (let i = 0; i <= 302; i++) push(B[i], ['orig', i]);
-  for (const p of Ls.outer.slice(1)) push(p, ['new', -1]);
-  push(Ls.Oin, ['new', -1]);
-  const revInnerL = Ls.inner.slice().reverse();
-  for (const p of revInnerL.slice(1, revInnerL.length - 1)) push(p, ['new', -1]);
-  push(APEX, ['apex', 402]);
-  for (const p of Rs.inner.slice(1)) push(p, ['new', -1]);
-  push(Rs.Oout, ['new', -1]);
-  const revOuterR = Rs.outer.slice().reverse();
-  for (const p of revOuterR.slice(1, revOuterR.length - 1)) push(p, ['new', -1]);
-  for (let i = 502; i < B.length; i++) push(B[i], ['orig', i]);
-  const k61 = prov.findIndex(pr => pr[0] === 'orig' && pr[1] === 302);
-  const k121 = prov.findIndex(pr => pr[0] === 'orig' && pr[1] === 502);
-  sew[k61] = [CLS[0], CLS[1]]; sew[k121] = [CRS[0], CRS[1]];
-  const dists = prov.map(pr => pr[0] === 'orig' ? SAorig[pr[1]] : OG_PGR_SA_MM);
-  dists[k61] = ogPgrMinDistOutline(CLS, Bcut);
-  dists[k121] = ogPgrMinDistOutline(CRS, Bcut);
-  const mycut = ogPgrOffsetPolygonDists(sew, dists);
-  function nearestIdx(P, p) { let bi = 0, bd = Infinity; for (let i = 0; i < P.length; i++) { const d = Math.hypot(P[i][0] - p[0], P[i][1] - p[1]); if (d < bd) { bd = d; bi = i; } } return bi; }
-  let cut = null, cutNote = null;
-  const c61 = nearestIdx(Bcut, mycut[k61]);
-  const uvC61 = uv(Bcut[c61]);
-  const mirrorC61 = fromUv(uvC61[0], -uvC61[1]);
-  let segJ = -1, segD = Infinity;
-  for (let i = 0; i < Bcut.length - 1; i++) {
-    const A = Bcut[i], Bp = Bcut[i + 1];
-    const vx = Bp[0] - A[0], vy = Bp[1] - A[1], L2 = vx * vx + vy * vy;
-    const t = L2 < 1e-12 ? 0 : Math.max(0, Math.min(1, ((mirrorC61[0] - A[0]) * vx + (mirrorC61[1] - A[1]) * vy) / L2));
-    const d = Math.hypot(mirrorC61[0] - (A[0] + t * vx), mirrorC61[1] - (A[1] + t * vy));
-    if (d < segD) { segD = d; segJ = i; }
-  }
-  if (segJ < 0 || segD > 2.5) cutNote = 'mirror seg dist ' + segD.toFixed(2) + ' > 2.5';
-  else {
-    const c121 = segJ + 1;
-    if (!(c61 < c121)) cutNote = 'c61 !< c121';
-    else if (Math.hypot(mirrorC61[0] - mycut[k121][0], mirrorC61[1] - mycut[k121][1]) > Math.hypot(Bcut[c61][0] - mycut[k61][0], Bcut[c61][1] - mycut[k61][1]) + 1.0) cutNote = 'mirror dist guard';
-    else cut = Bcut.slice(0, c61 + 1).concat(mycut.slice(k61 + 1, k121), [mirrorC61], Bcut.slice(c121));
-  }
-  const seamLen = LEG_LEN * OG_PGR_SEAM_RATIO;
-  function seamStartFromEnd(pts, lenFromEnd) {
-    const cum = ogCumlenOpen(pts);
-    const target = cum[cum.length - 1] - lenFromEnd;
-    if (target <= 0) return { pt: [pts[0][0], pts[0][1]], idx: 0 };
-    for (let i = 1; i < pts.length; i++) {
-      if (cum[i] >= target) {
-        const seg = cum[i] - cum[i - 1];
-        const t = seg === 0 ? 0 : (target - cum[i - 1]) / seg;
-        return { pt: [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t], idx: i };
+  const L1 = Number(legSegsCm.l1), L2 = Number(legSegsCm.l2), L3 = Number(legSegsCm.l3);
+  const TOTAL = L1 + L2 + L3;
+  if (!(TOTAL > 0) || !(L1 > 0)) return null;
+  const RIB_LOW = (legRibLowCm === null || legRibLowCm === undefined || !isFinite(Number(legRibLowCm))) ? null : Number(legRibLowCm);
+  // 脚の作り（ユーザー決定 2026-12-27/28）: 長方形2つ（高さ⑦-1 × 幅＝後脚の
+  // 太さの平均の半分／高さ⑦-2+⑦-3 × 幅＝脚口の幅）を並べ、つなぎ目と
+  // 着丈とのつなぎ目を滑らかなアーチで繋ぐ。長方形の大きさは変えない。
+  // 切り取り線: リブ区間（アーチ部分）は縫い合わせ線と同位置（バインダー式）、
+  // 縫い合わせ区間は1cmを保ち、切り替わりはつなぎ目の手前2.5cmで滑らかに
+  // 立ち上げる。身頃側は呼び出し側の裁断線（脇の自由部分は脇自由辺0＝
+  // 肩と同じマイター方式）に従う。
+  // 脚同士が重なる時は、切り取り線の重なり分（内側の切り取り線が中心を
+  // 越えた量）を内側から引いて外側に足す（ユーザー決定 2026-12-28）。
+  const corner = B[302], apex = B[402];
+  const Mr = [(corner[0] + apex[0]) / 2, (corner[1] + apex[1]) / 2];
+  const chord = Math.hypot(corner[0] - apex[0], corner[1] - apex[1]);
+  if (!(chord > 0)) return null;
+  const puv = [(corner[0] - apex[0]) / chord, (corner[1] - apex[1]) / chord];
+  let auv = [-puv[1], puv[0]];
+  const cen = B.reduce((s2, pt) => [s2[0] + pt[0] / B.length, s2[1] + pt[1] / B.length], [0, 0]);
+  if ((Mr[0] - cen[0]) * auv[0] + (Mr[1] - cen[1]) * auv[1] < 0) auv = [-auv[0], -auv[1]];
+  function toLocal(dirMm) { return [(dirMm[0] * puv[0] + dirMm[1] * puv[1]), (dirMm[0] * auv[0] + dirMm[1] * auv[1])]; }
+  function normL(v) { const l = Math.hypot(v[0], v[1]) || 1; return [v[0] / l, v[1] / l]; }
+  const sideDirL = normL(toLocal([B[302][0] - B[301][0], B[302][1] - B[301][1]]));
+  const apexDirL = normL(toLocal([B[401][0] - B[403][0], B[401][1] - B[403][1]]));
+  function L2P(pt) { return [Mr[0] + auv[0] * pt[1] * 10 + puv[0] * pt[0] * 10, Mr[1] + auv[1] * pt[1] * 10 + puv[1] * pt[0] * 10]; }
+  function spline3(P0, P1, P2, T0unit, T1vec, T2unit, T0scale) {
+    const d01 = Math.hypot(P1[0] - P0[0], P1[1] - P0[1]);
+    const d12 = Math.hypot(P2[0] - P1[0], P2[1] - P1[1]);
+    const T0 = [T0unit[0] * d01 * (T0scale || 1), T0unit[1] * d01 * (T0scale || 1)];
+    const T2 = [T2unit[0] * d12, T2unit[1] * d12];
+    const T1 = T1vec;
+    function cubic(A, Bv, C, Dd, n) {
+      const out = [];
+      for (let k = 0; k <= n; k++) {
+        const t = k / n, mt = 1 - t;
+        out.push([mt * mt * mt * A[0] + 3 * mt * mt * t * Bv[0] + 3 * mt * t * t * C[0] + t * t * t * Dd[0],
+                  mt * mt * mt * A[1] + 3 * mt * mt * t * Bv[1] + 3 * mt * t * t * C[1] + t * t * t * Dd[1]]);
       }
+      return out;
     }
-    return { pt: [pts[pts.length - 1][0], pts[pts.length - 1][1]], idx: pts.length - 1 };
+    const seg1 = cubic(P0, [P0[0] + T0[0] / 3, P0[1] + T0[1] / 3], [P1[0] - T1[0] / 3, P1[1] - T1[1] / 3], P1, 40);
+    const seg2 = cubic(P1, [P1[0] + T1[0] / 3, P1[1] + T1[1] / 3], [P2[0] - T2[0] / 3, P2[1] - T2[1] / 3], P2, 40);
+    return seg1.concat(seg2.slice(1));
   }
-  function splitAtSeam(inner) { const ss = seamStartFromEnd(inner, seamLen); return { ribSide: inner.slice(0, ss.idx).concat([ss.pt]), start: ss.pt }; }
-  const splitL = splitAtSeam(Ls.inner), splitR = splitAtSeam(Rs.inner);
-  const archPts = splitL.ribSide.slice().reverse().concat(splitR.ribSide.slice(1));
-  const archLen = ogArclen(archPts);
-  const crossSew = ogSelfIntersects(sew).count;
-  let crossCut = null;
-  if (cut !== null) crossCut = ogSelfIntersects(cut).count;
-  const sideFreeOne = ogArclen(B.slice(202, 303));
-  const outerFreeOne = ogArclen(Ls.outer) - seamLen;
-  const checks = { leg_len_mm: LEG_LEN, opening_width_mm: OPEN_W, arch_len_mm: archLen,
-    seam_len_mm: seamLen, crossings_sew: crossSew, crossings_cut: crossCut, cut_note: cutNote,
-    side_free_one_mm: sideFreeOne, outer_free_one_mm: outerFreeOne };
-  return { sew: sew, cut: cut, checks: checks };
+  function arcOf(pts) { let s = 0; for (let i = 0; i < pts.length - 1; i++) s += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); return s; }
+  const HALF_ROOT = chord / 20;
+  const yMid = L1 * 5 / 10.5;
+  const yelHalf = Number(legGirthUpCm) / 4, openHalf = (Number(legGirthUpCm) + OG_PGR_EASE_CM) / 2;
+  function buildLeg(shiftCm) {
+    const outerSpline = spline3([HALF_ROOT, 0], [yelHalf + shiftCm, yMid], [openHalf + shiftCm, L1], sideDirL, [0.6, yMid], [0, 1]);
+    const innerSpline = spline3([-HALF_ROOT, 0], [-yelHalf + shiftCm, yMid], [-openHalf + shiftCm, L1], apexDirL, [0.3, yMid], [0, 1], 1.0);
+    function edgeFromSpline(splinePts, xEnd) {
+      const pts = splinePts.map(pt => [pt[0], pt[1]]);
+      for (let y = L1 + 0.5; y <= TOTAL; y += 0.5) pts.push([xEnd, y]);
+      if (Math.abs(pts[pts.length - 1][1] - TOTAL) > 1e-9) pts.push([xEnd, TOTAL]);
+      return pts;
+    }
+    const outer = edgeFromSpline(outerSpline, openHalf + shiftCm).map(L2P);
+    const inner = edgeFromSpline(innerSpline, -openHalf + shiftCm).map(L2P);
+    function mir(pt) { return [-pt[0], pt[1]]; }
+    const sew = [];
+    sew.push(...B.slice(0, 303));
+    sew.push(...outer.slice(1));
+    sew.push(...inner.slice().reverse());
+    sew.push(...inner.map(mir).slice(1));
+    sew.push(...outer.map(mir).reverse());
+    sew.push(...B.slice(503));
+    sew.push(B[0]);
+    const subSew = outer.concat(inner.slice().reverse());
+    function distsFor(edge) {
+      const arc = [0];
+      for (let i = 1; i < edge.length; i++) arc.push(arc[i - 1] + Math.hypot(edge[i][0] - edge[i - 1][0], edge[i][1] - edge[i - 1][1]));
+      const jArc = arc[80];
+      return edge.map((_, i) => {
+        if (i >= 80) return 10.0;
+        const s = jArc - arc[i];
+        if (s >= 25) return 0;
+        return 10.0 * (0.5 + 0.5 * Math.cos(Math.PI * s / 25));
+      });
+    }
+    const subDists = distsFor(outer).concat(distsFor(inner).slice().reverse());
+    function offsetPolylineVar(pts, dists, refPt) {
+      function segN(p0, p1) { const dx = p1[0] - p0[0], dy = p1[1] - p0[1]; const l = Math.hypot(dx, dy) || 1; return [-dy / l, dx / l]; }
+      const mid = pts[Math.floor(pts.length / 4)];
+      const nTest = segN(pts[Math.floor(pts.length / 4) - 1], pts[Math.floor(pts.length / 4) + 1]);
+      const cand = [mid[0] + nTest[0] * 10, mid[1] + nTest[1] * 10];
+      const sign = (Math.hypot(cand[0] - refPt[0], cand[1] - refPt[1]) > Math.hypot(mid[0] - refPt[0], mid[1] - refPt[1])) ? 1 : -1;
+      const out = [];
+      for (let i = 0; i < pts.length; i++) {
+        const dist = dists[i];
+        if (dist === 0) { out.push(pts[i].slice()); continue; }
+        let miter;
+        if (i === 0) { miter = segN(pts[0], pts[1]); }
+        else if (i === pts.length - 1) { miter = segN(pts[pts.length - 2], pts[pts.length - 1]); }
+        else {
+          const n1 = segN(pts[i - 1], pts[i]), n2 = segN(pts[i], pts[i + 1]);
+          let mx = n1[0] + n2[0], my = n1[1] + n2[1];
+          const ml = Math.hypot(mx, my);
+          if (ml < 1e-6) { miter = n1; } else {
+            mx /= ml; my /= ml;
+            const cosH = Math.max(mx * n1[0] + my * n1[1], 0.34);
+            const sc2 = Math.min(dist / cosH, dist * 3);
+            out.push([pts[i][0] + sign * mx * sc2, pts[i][1] + sign * my * sc2]);
+            continue;
+          }
+        }
+        out.push([pts[i][0] + sign * miter[0] * dist, pts[i][1] + sign * miter[1] * dist]);
+      }
+      return out;
+    }
+    const axisRef = [Mr[0] + auv[0] * 100, Mr[1] + auv[1] * 100];
+    const subCut = offsetPolylineVar(subSew, subDists, axisRef);
+    const subCutR = subCut.map(mir).reverse();
+    const cut = [];
+    cut.push(...Bcut.slice(0, 302));
+    cut.push(...subCut);
+    cut.push(...subCutR.slice(1));
+    cut.push(...Bcut.slice(503));
+    cut.push(Bcut[0]);
+    const innerCut = subCut.slice(subCut.length - inner.length);
+    const penCm = Math.max(0, -Math.min(...innerCut.map(q => q[0]))) / 10;
+    return {
+      sew: sew, cut: cut, penCm: penCm,
+      archMm: 2 * arcOf(innerSpline.map(L2P)),
+      outerFreeMm: arcOf(outerSpline.map(L2P))
+    };
+  }
+  let shift = 0, built = buildLeg(0);
+  for (let it = 0; it < 4 && built.penCm > 0.005; it++) {
+    shift += built.penCm / Math.max(0.2, puv[0]) + 0.01;
+    built = buildLeg(shift);
+  }
+  const crossSew = ogSelfIntersects(built.sew).count;
+  const crossCut = ogSelfIntersects(built.cut).count;
+  const ribLenCm = Math.round(TOTAL * 0.2 * 1000) / 1000;
+  const checks = {
+    leg_len_mm: Math.round(TOTAL * 0.8 * 1000) / 10, leg_total_mm: Math.round(TOTAL * 1000) / 10,
+    opening_width_mm: OPEN_W, arch_len_mm: Math.round(built.archMm * 10) / 10,
+    seam_len_mm: Math.round((L2 + L3 - TOTAL * 0.2) * 1000) / 10,
+    crossings_sew: crossSew, crossings_cut: crossCut, cut_note: null,
+    side_free_one_mm: Math.round(ogArclen(B.slice(202, 303)) * 10) / 10,
+    outer_free_one_mm: Math.round(built.outerFreeMm * 10) / 10,
+    rib_low_cm: RIB_LOW,
+    rib_fin_cm: RIB_LOW === null ? null : Math.round((RIB_LOW + 3.0) * 1000) / 1000,
+    rib_cut_cm: RIB_LOW === null ? null : Math.round((RIB_LOW + 5.0) * 1000) / 1000,
+    rib_len_cm: RIB_LOW === null ? null : ribLenCm,
+    rib_band_cut_cm: RIB_LOW === null ? null : Math.round((TOTAL * 0.2 * 2 + 2.0) * 1000) / 1000,
+    leg_shift_cm: Math.round(shift * 100) / 100,
+    leg_segs_cm: [L1, L2, L3]
+  };
+  return { sew: built.sew, cut: built.cut, checks: checks };
 }
 function ogRibLoopOwn(frontMeas, rpChecks) {
   const r2 = x => Math.round(x * 100) / 100;
@@ -9149,8 +9173,8 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
           opts = opts || {};
           var R = ogResolveOwnInputs(sizeKey, tgt, opts);
           var S = ogBuildOwnSet(R.ps, R.chestMm, tgt.neck * 10, tgt.back * 10, R.frontMeanMm, R.frontTargetMm, R.capMm, R.pct, R.bandOpts);
-          var rawCutB = ogCutOf(S.back, OG_RULE_BACK);
-          var rp = ogBuildRompersOwn(S.back.outline, rawCutB, opts.legGirthUp);
+          var rawCutB = ogCutOf(S.back, { '首ぐり': 0.7, '肩': 10.0, '袖ぐり': 0.0, '脇辺': 10.0, '脇自由辺': 0.0, '裾': 10.0 });
+          var rp = ogBuildRompersOwn(S.back.outline, rawCutB, opts.legGirthUp, opts.hindLow, opts.hindSegs);
           if (!rp) throw new Error("own rompers: build failed");
           if (rp.checks.crossings_sew > 0) throw new Error("own rompers: sew crossings");
           if (!rp.cut) throw new Error("own rompers: cut failed");
@@ -9159,7 +9183,9 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
           var loop = ogRibLoopOwn(S.front.meas, rp.checks);
           var ribFin = Math.round(loop.loop_cm * PGR_RIB_RATIO * 10) / 10;
           var ribCut = Math.round((ribFin + 2.0) * 10) / 10;
-          var rpInfo = { opening_width_mm: rp.checks.opening_width_mm, leg_len_mm: rp.checks.leg_len_mm,
+          var rpInfo = { opening_width_mm: rp.checks.opening_width_mm, leg_len_mm: rp.checks.leg_len_mm, leg_total_mm: rp.checks.leg_total_mm,
+            rib_low_cm: rp.checks.rib_low_cm, rib_fin_cm: rp.checks.rib_fin_cm, rib_cut_cm: rp.checks.rib_cut_cm,
+            rib_len_cm: rp.checks.rib_len_cm, rib_band_cut_cm: rp.checks.rib_band_cut_cm,
             rib_loop_mm: Math.round(loop.loop_cm * 100) / 10, rib_front_arc_mm: Math.round(loop.front_arc_cm * 100) / 10,
             rib_side_free_mm: Math.round(loop.side_free_cm * 100) / 10, rib_outer_free_mm: Math.round(loop.outer_free_cm * 100) / 10,
             arch_len_mm: rp.checks.arch_len_mm, rib_fin_mm: Math.round(ribFin * 10), rib_band_mm: PGR_RIB_BAND_MM };
@@ -9174,6 +9200,11 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
           var ribInfo = ogOwnNeckRib(byName, S, tgt);
           byName["袖口バインディング"] = patRibPart("袖口バインディング", S.bind.cut_cm, 40, [10, 20, 30],
             "帯幅4.0cm×長さ" + fmt(S.bind.cut_cm) + "cm ×2本・仕上がり幅1cm・仕上がり一周" + fmt(S.bind.fin_cm) + "cm");
+          if (rp.checks.rib_fin_cm !== null && rp.checks.rib_fin_cm !== undefined) {
+            var legRibBandMm = Math.round(rp.checks.rib_band_cut_cm * 10);
+            byName["脚口リブ"] = patRibPart("脚口リブ", Math.round(rp.checks.rib_cut_cm * 10) / 10, legRibBandMm, [legRibBandMm / 2],
+              "帯幅" + fmt(legRibBandMm / 10) + "cm×長さ" + fmt(Math.round(rp.checks.rib_cut_cm * 10) / 10) + "cm ×2本・仕上がり長さ" + fmt(Math.round(rp.checks.rib_len_cm * 10) / 10) + "cm・仕上がり一周" + fmt(Math.round(rp.checks.rib_fin_cm * 10) / 10) + "cm");
+          }
           byName["お腹の開きリブ"] = patRibPart("お腹の開きリブ", ribCut, PGR_RIB_BAND_MM, [10, PGR_RIB_BAND_MM / 2, PGR_RIB_BAND_MM - 10],
             "帯幅" + fmt(PGR_RIB_BAND_MM / 10) + "cm×長さ" + fmt(ribCut) + "cm ×1本・仕上がり幅" + fmt((PGR_RIB_BAND_MM - 20) / 20) + "cm・仕上がり長さ" + fmt(ribFin) + "cm");
           var info = [
@@ -9185,7 +9216,19 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
           info.push("リブはパーツごとの型紙（実線＝裁断線／点線＝つなぎ目の縫い線・つなぎ代1cm×2含む／青線＝折り線）／袖口バインディングの仕上がり一周 " + fmt(ribInfo.armFin) + "cm（袖ぐり " + fmt(ribInfo.armArc) + "cm の95%）／首ぐり縫い線 " + fmt(ribInfo.neckArc) + "cm（生地の伸縮率" + fmt(R.pct) + "%で裁断する首ぐりの大きさ。伸ばした時の開きは " + fmt(Math.round(S.ni.cut_cm * (1 + R.pct / 100) * 100) / 100) + "cm）");
           var ribWarnB = patRibStretchWarn();
           if (ribWarnB) info.push(ribWarnB);
-          info.push("ロンパース: 脚口の幅 " + fmt(rpInfo.opening_width_mm / 10) + "cm（後脚の太さ " + fmt(opts.legGirthUp) + "cm＋ゆとり2.0cm）・脚の長さ " + fmt(rpInfo.leg_len_mm / 10) + "cm・脚口はリブ等で絞って仕上げます");
+          if (rp.checks.rib_fin_cm !== null && rp.checks.rib_fin_cm !== undefined) {
+            info.push("ロンパース: 脚口の幅 " + fmt(rpInfo.opening_width_mm / 10) + "cm（後脚の太さ " + fmt(opts.legGirthUp) + "cm＋ゆとり2.0cm）・脚の長さ 合計 " + fmt(rpInfo.leg_total_mm / 10) + "cm（本体 " + fmt(rpInfo.leg_len_mm / 10) + "cm＋脚口リブ " + fmt(rp.checks.rib_len_cm) + "cm）");
+            info.push("脚口リブ: 仕上がり一周 " + fmt(rp.checks.rib_fin_cm) + "cm（後脚の下の太さ " + fmt(opts.hindLow) + "cm＋3.0cm）・裁断 " + fmt(rp.checks.rib_cut_cm) + "cm・仕上がりの長さ " + fmt(rp.checks.rib_len_cm) + "cm（脚の長さの20%）・帯の裁断幅 " + fmt(rp.checks.rib_band_cut_cm) + "cm ×2本（帯の裁断幅の式は仮置き・長袖の袖口リブと同じ決め方。ユーザー決定 2026-12-27）");
+            var legRibPass = patCuffRibPass(opts.hindLow, rp.checks.rib_fin_cm);
+            info.push("脚口リブの通しチェック: 仕上がり" + fmt(rp.checks.rib_fin_cm) + "cm×（1＋リブ伸縮率" + fmt(patRibStretchPct) + "%）＝" + fmt(legRibPass.stretchedCm) + "cm／後脚の下の太さ×1.8＝" + fmt(legRibPass.needCm) + "cm → " + (legRibPass.ok ? "通ります" : "届きません"));
+            var legRibWarn = patCuffRibWarn(opts.hindLow, rp.checks.rib_fin_cm);
+            if (legRibWarn) info.push(legRibWarn);
+          } else {
+            info.push("ロンパース: 脚口の幅 " + fmt(rpInfo.opening_width_mm / 10) + "cm（後脚の太さ " + fmt(opts.legGirthUp) + "cm＋ゆとり2.0cm）・脚の長さ " + fmt(rpInfo.leg_total_mm / 10) + "cm・脚口リブは付けていません（後脚の下の太さのデータがありません）");
+          }
+          if (rp.checks.leg_shift_cm > 0) {
+            info.push("脚の重なり: 切り取り線の重なり " + fmt(rp.checks.leg_shift_cm) + "cm を内側から引いて外側に足して解消（重なった時は切り取り線の重なり分を外側へ・ユーザー決定 2026-12-28）");
+          }
           info.push("ロンパースには後ろ裾内貼りは付けません");
           info.push("お腹の開きリブ: お腹の開きの縁一周 " + fmt(rpInfo.rib_loop_mm / 10) + "cm（繋ぎ目から縁だけをたどる輪：前身頃の裾の弧 " + fmt(rpInfo.rib_front_arc_mm / 10) + "cm＋後身頃の脇の自由部分 " + fmt(rpInfo.rib_side_free_mm / 10) + "cm＋後身頃の外側の自由部分 " + fmt(rpInfo.rib_outer_free_mm / 10) + "cm＋後身頃のアーチ " + fmt(rpInfo.arch_len_mm / 10) + "cm）に付けるリブ・仕上がり長さ " + fmt(rpInfo.rib_fin_mm / 10) + "cm（縁の95%）・帯幅" + fmt(rpInfo.rib_band_mm / 10) + "cm（仕上がり幅2.0cm） ※比率と帯幅は仮置き");
           info.push(ogOwnFrontWaistLine(opts, tgt, S, R.capMm, R.capByFloor));
@@ -9193,6 +9236,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
           if (bandLineRp) info.push(bandLineRp);
           var order = S.band ? [["後ろ身頃（ロンパース）", "前身頃"], ["前身頃の裾リブ"], ["首まわりバインディング", "袖口バインディング", "お腹の開きリブ"]]
                              : [["後ろ身頃（ロンパース）", "前身頃"], ["首まわりバインディング", "袖口バインディング", "お腹の開きリブ"]];
+          if (byName["脚口リブ"]) order[order.length - 1].push("脚口リブ");
           return ogAssembleOwnSheet(titleName, "ロンパースの型紙（自前構築）", info, byName, order, { rompers: rpInfo });
         }
 
@@ -9533,7 +9577,10 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
           }
           if (rpInfo) {
             info.push("ロンパース: 脚口の幅 " + fmt(rpInfo.opening_width_mm / 10) + "cm（後脚の太さ " + fmt(rpOpts.legGirthUp) + "cm＋ゆとり2.0cm）・脚の長さ " + fmt(rpInfo.leg_len_mm / 10) + "cm・脚口はリブ等で絞って仕上げます");
-            info.push("ロンパースには後ろ裾内貼りは付けません");
+            if (rp.checks.leg_shift_cm > 0) {
+            info.push("脚の重なり: 切り取り線の重なり " + fmt(rp.checks.leg_shift_cm) + "cm を内側から引いて外側に足して解消（重なった時は切り取り線の重なり分を外側へ・ユーザー決定 2026-12-28）");
+          }
+          info.push("ロンパースには後ろ裾内貼りは付けません");
             info.push("お腹の開きリブ: お腹の開きの縁一周 " + fmt(rpInfo.rib_loop_mm / 10) + "cm（繋ぎ目から縁だけをたどる輪：前身頃の裾の弧 " + fmt(rpInfo.rib_front_arc_mm / 10) + "cm＋後身頃の脇の自由部分 " + fmt(rpInfo.rib_side_free_mm / 10) + "cm＋後身頃の外側の自由部分 " + fmt(rpInfo.rib_outer_free_mm / 10) + "cm＋後身頃のアーチ " + fmt(rpInfo.arch_len_mm / 10) + "cm）に付けるリブ・仕上がり長さ " + fmt(rpInfo.rib_fin_mm / 10) + "cm（縁の95%）・帯幅" + fmt(rpInfo.rib_band_mm / 10) + "cm（仕上がり幅2.0cm） ※比率と帯幅は仮置き");
           }
           // r71: 頭部テキストは info の行数分（1行24mm・最終行の下に6mm）
@@ -10928,6 +10975,12 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
               var v = d["hind_leg_girth_up"];
               if (v !== null && v !== undefined && isFinite(v)) legGirthN++;
             });
+            // ロンパースの脚口リブ用: 後脚の下の太さ（⑦-2）の帯平均。
+            var legLowM = meanOf("hind_leg_girth_low"), legLowN = 0;
+            mem.forEach(function (d) {
+              var v = d["hind_leg_girth_low"];
+              if (v !== null && v !== undefined && isFinite(v)) legLowN++;
+            });
             // 長袖用: 前脚の太さ（上・下）と前脚の長さ（1・2・3）の帯平均。
             // 平均の取り方は他の項目と同じ（その項目のデータがある子全員）。
             // 小数3桁丸めは build-v1 の leg_means と同じ桁に揃えた。
@@ -10970,6 +11023,35 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
               keptT.forEach(function (v) { sumT += v; if (v < minT) minT = v; });
               flTotalMin = Math.round(minT * 1000) / 1000;
               flTotalMean = Math.round((sumT / keptT.length) * 1000) / 1000;
+            }
+            // ロンパース用: 後脚の長さ（1・2・3そろった子）の合計について、
+            // 他の項目と同じ中央値±5cm除外をした後の最小値の子の区間を
+            // そのまま使う（脚の長さの決め方・ユーザー決定 2026-12-27）。
+            var hlDogs = [];
+            mem.forEach(function (d) {
+              var t = 0, okT = true;
+              ["hind_leg_length_1", "hind_leg_length_2", "hind_leg_length_3"].forEach(function (k) {
+                var v = d[k];
+                if (v === null || v === undefined || !isFinite(Number(v))) okT = false; else t += Number(v);
+              });
+              if (okT) hlDogs.push({ d: d, total: t });
+            });
+            var hindLegBand = null;
+            if (hlDogs.length) {
+              var hlTotals = hlDogs.map(function (e) { return e.total; }).sort(function (a, c) { return a - c; });
+              var hlMid = hlTotals.length >> 1;
+              var hlMed = hlTotals.length % 2 ? hlTotals[hlMid] : (hlTotals[hlMid - 1] + hlTotals[hlMid]) / 2;
+              var hlKept = hlDogs.filter(function (e) { return Math.abs(e.total - hlMed) <= 5; });
+              if (!hlKept.length) hlKept = hlDogs.slice();
+              var hlMin = hlKept[0];
+              hlKept.forEach(function (e) { if (e.total < hlMin.total) hlMin = e; });
+              hindLegBand = {
+                l1: Math.round(Number(hlMin.d["hind_leg_length_1"]) * 1000) / 1000,
+                l2: Math.round(Number(hlMin.d["hind_leg_length_2"]) * 1000) / 1000,
+                l3: Math.round(Number(hlMin.d["hind_leg_length_3"]) * 1000) / 1000,
+                total: Math.round(hlMin.total * 1000) / 1000,
+                n: hlKept.length
+              };
             }
             var frontLegBand = {
               gu: flMeans["front_leg_girth_up"], gl: flMeans["front_leg_girth_low"],
@@ -11022,7 +11104,10 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
               baseLabel: pgvBaseSizeForRange(b.lo, b.hi), embedded: embedded,
               legGirthUp: legGirthM === null ? null : Math.round(legGirthM * 100) / 100,
               legGirthN: legGirthN,
+              legGirthLow: legLowM === null ? null : Math.round(legLowM * 100) / 100,
+              legGirthLowN: legLowN,
               frontLeg: frontLegBand,
+              hindLeg: hindLegBand,
               statsDetail: statsDetail
             });
           });
@@ -11051,9 +11136,9 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
             var band = null;
             info.bands.forEach(function (b) { if (b.lo === loSel) band = b; });
             if (!band) band = info.bands[0];
-            if (patItem === "rompers" && band.legGirthUp === null) {
+            if (patItem === "rompers" && (band.legGirthUp === null || !band.hindLeg)) {
               return { rompersNoData: true, bandMode: true, breed: breed, band: band,
-                       desc: breed + "の SIZE" + band.name + "（胴まわり " + band.lo + "〜" + band.hi + "cm）のロンパース ・ 後脚の太さのデータがありません" };
+                       desc: breed + "の SIZE" + band.name + "（胴まわり " + band.lo + "〜" + band.hi + "cm）のロンパース ・ 後脚の太さ・長さのデータがありません" };
             }
             if (patItem === "longsleeve" && !band.frontLeg.complete) {
               return { sleeveNoData: true, bandMode: true, breed: breed, band: band,
@@ -11077,7 +11162,8 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
             return {
               sizeKey: band.name, bandMode: true, breed: breed, band: band,
               targets: band.targets, embedded: band.embedded,
-              item: patItem, legGirthUp: band.legGirthUp, legGirthN: band.legGirthN,
+              item: patItem, legGirthUp: band.legGirthUp, legGirthN: band.legGirthN, hindLow: band.legGirthLow, hindLowN: band.legGirthLowN,
+              hindSegs: band.hindLeg ? { l1: band.hindLeg.l1, l2: band.hindLeg.l2, l3: band.hindLeg.l3 } : null,
               frontLeg: frontLegForGen,
               name: band.embedded ? "SIZE" + band.name : patBreedShort(breed) + " SIZE" + band.name,
               file: band.embedded ? "SIZE" + band.name : patBreedShort(breed) + "-SIZE" + band.name,
@@ -11095,6 +11181,14 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
           if (d.front === null || d.front === undefined) miss.push("前身頃");
           var dogLegGirth = (d.hind_leg_girth_up === null || d.hind_leg_girth_up === undefined || d.hind_leg_girth_up === "" || !isFinite(Number(d.hind_leg_girth_up))) ? null : Number(d.hind_leg_girth_up);
           if (patItem === "rompers" && dogLegGirth === null) miss.push("後脚の太さ");
+          var dogHindSegs = null;
+          if (patItem === "rompers") {
+            var hs1 = (d.hind_leg_length_1 === null || d.hind_leg_length_1 === undefined || d.hind_leg_length_1 === "" || !isFinite(Number(d.hind_leg_length_1))) ? null : Number(d.hind_leg_length_1);
+            var hs2 = (d.hind_leg_length_2 === null || d.hind_leg_length_2 === undefined || d.hind_leg_length_2 === "" || !isFinite(Number(d.hind_leg_length_2))) ? null : Number(d.hind_leg_length_2);
+            var hs3 = (d.hind_leg_length_3 === null || d.hind_leg_length_3 === undefined || d.hind_leg_length_3 === "" || !isFinite(Number(d.hind_leg_length_3))) ? null : Number(d.hind_leg_length_3);
+            if (hs1 === null || hs2 === null || hs3 === null) miss.push("後脚の長さ");
+            else dogHindSegs = { l1: hs1, l2: hs2, l3: hs3 };
+          }
           function dogNum(key) {
             var v = d[key];
             return (v === null || v === undefined || v === "" || !isFinite(Number(v))) ? null : Number(v);
@@ -11114,7 +11208,8 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
           var key2 = patSizeKeyForChest(d.chest);
           if (!key2) return { noSize: true, desc: dName + "（ID " + d.id + "・" + d.breed + "） ・ 胴まわり " + fmt(d.chest) + "cm" };
           return {
-            sizeKey: key2, bandMode: false, item: patItem, dogId: d.id, legGirthUp: dogLegGirth,
+            sizeKey: key2, bandMode: false, item: patItem, dogId: d.id, legGirthUp: dogLegGirth, hindLow: dogNum("hind_leg_girth_low"),
+            hindSegs: dogHindSegs,
             frontLeg: dogFrontLeg,
             targets: { back: d.back, chest: d.chest, neck: d.neck, front: d.front, waist: (d.waist === undefined ? null : d.waist), space: null },
             name: patBreedShort(d.breed) + " ID" + d.id + "（SIZE" + key2 + "）", file: "ID" + d.id,
@@ -11473,7 +11568,9 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
                 bandMode: inp.bandMode,
                 bandTopMm: inp.bandMode ? inp.band.hi * 10 : undefined,
                 pct: patWovenStretchPct,
-                legGirthUp: inp.legGirthUp
+                legGirthUp: inp.legGirthUp,
+                hindLow: inp.hindLow,
+                hindSegs: inp.hindSegs
               });
             } catch (e) {
               genFailed = true;
@@ -11487,7 +11584,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
             }
             patSets = sets;
             var rc = sets.rompers.pattern.rompers;
-            patDiff.innerHTML = '<p class="hint">ロンパース（自前構築の身頃に脚部分を付けた型紙）: 後脚の太さ ' + (inp.bandMode ? "帯平均（" + inp.legGirthN + "頭）" : "実測") + " " + fmt(inp.legGirthUp) + "cm → 脚口の幅 " + fmt(rc.opening_width_mm / 10) + "cm（＋ゆとり2.0cm）・脚の長さ " + fmt(rc.leg_len_mm / 10) + "cm。後ろ裾内貼りは付けません。</p>";
+            patDiff.innerHTML = '<p class="hint">ロンパース（自前構築の身頃に脚部分を付けた型紙）: 後脚の太さ ' + (inp.bandMode ? "帯平均（" + inp.legGirthN + "頭）" : "実測") + " " + fmt(inp.legGirthUp) + "cm → 脚口の幅 " + fmt(rc.opening_width_mm / 10) + "cm（＋ゆとり2.0cm）・脚の長さ " + (rc.rib_fin_cm ? "合計 " + fmt(rc.leg_total_mm / 10) + "cm（本体 " + fmt(rc.leg_len_mm / 10) + "cm＋脚口リブ " + fmt(rc.rib_len_cm) + "cm・仕上がり一周 " + fmt(rc.rib_fin_cm) + "cm）" : fmt(rc.leg_len_mm / 10) + "cm") + "。後ろ裾内貼りは付けません。</p>";
             patPreview.innerHTML =
               (inp.bandMode ? "" : patDeviationNotice(inp)) +
               '<div class="pat-set"><h3>ロンパース</h3>' + sets.rompers.svg + "</div>";
@@ -12782,7 +12879,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-12-27-r91";
+        var BUILD_ID = "prod-2026-12-27-r92";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
