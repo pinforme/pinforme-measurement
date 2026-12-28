@@ -1682,7 +1682,7 @@
               <option value="min" selected>第1弾（下限の長さ）</option>
               <option value="mean">第2弾（平均の長さ）</option>
             </select>
-            <p class="hint">第1弾は、帯の前脚の長さの合計（3区間そろった子）について、中央値から5cm以上離れた値を除いた残りの最小値に合わせた長さです。第2弾は、同じ除外をした後の平均値に合わせた長さです。区間の配分（⑧-1・⑧-2・⑧-3）は帯平均の配分のまま、合計だけを選んだ長さに合わせます。IDで選んだ子の型紙は、その子の前脚の長さそのままです。</p>
+            <p class="hint">第1弾は、帯の前脚の長さの合計（3区間そろった子）について、中央値から5cm以上離れた値を除いた後、合計が最小の子の（⑧-1＋⑧-2）から4.0cm引いた長さです。第2弾は、同じ除外をした子全員の（⑧-1＋⑧-2）の平均から4.0cm引いた長さです。区間の配分（⑧-1・⑧-2・⑧-3）は帯平均の配分のまま、合計だけを選んだ長さに合わせます。IDで選んだ子の型紙は、その子の前脚の長さそのままです。</p>
           </div>
           <div class="pat-grid">
             <div>
@@ -7572,7 +7572,13 @@ function patGenDogPieces(sizeKey, tgt, baseT, bandRange) {
           // 移行区間（ユーザー決定 2026-12-27）: 袖ぐりの輪から筒への
           // 移行は、その袖自身の⑧-1の5割（側辺の弧長）で終える。
           // 下限は側辺2.0cm（それ未満では縫い線が交差する組み合わせがある）。
-          const transT = Math.max(L1 * 0.5, 2.0);
+          // 帯モードでは、移行に使う⑧-1は従来の拡縮（totalMin/totalMean
+          // へ合わせた区間）の値（leg.l1Trans）を使う（ユーザー決定
+          // 2026-12-28: 移行は変えず、2026-12-28の袖丈短縮は移行が
+          // 終わった後の筒だけに効かせる）。個別（l1Transなし）は
+          // 本人の⑧-1（L1）のまま。
+          const L1T = (leg.l1Trans !== null && leg.l1Trans !== undefined && isFinite(Number(leg.l1Trans))) ? Number(leg.l1Trans) : L1;
+          const transT = Math.max(L1T * 0.5, 2.0);
           const r1 = buildSleeve(transT, bodyLen, 160);
           const d1 = pgsInterp(r1.cum, r1.depths, transT);
           let Dp = d1 + (L2 + L3 - ribLenCm);
@@ -9153,10 +9159,19 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
           info.push("リブはパーツごとの型紙（実線＝裁断線／点線＝つなぎ目の縫い線・つなぎ代1cm×2含む／青線＝折り線）／袖口バインディングの仕上がり一周 " + fmt(ribInfo.armFin) + "cm（袖ぐり " + fmt(ribInfo.armArc) + "cm の95%）／首ぐり縫い線 " + fmt(ribInfo.neckArc) + "cm（生地の伸縮率" + fmt(R.pct) + "%で裁断する首ぐりの大きさ。伸ばした時の開きは " + fmt(Math.round(S.ni.cut_cm * (1 + R.pct / 100) * 100) / 100) + "cm）");
           var ribWarnB = patRibStretchWarn();
           if (ribWarnB) info.push(ribWarnB);
-          info.push("長袖: 袖山の弧長 前 " + fmt(slChecks.cap.arc_front_mm / 10) + "cm・後 " + fmt(slChecks.cap.arc_back_mm / 10) + "cm（身頃の袖ぐりの輪と等長＝倍率なし。ユーザー決定 2026-11-29）・袖山の高さ " + fmt(slChecks.cap.height_mm / 10) + "cm・筒は足側へ絞らず真っ直ぐ（足側の周 " + fmt(slChecks.circ_at_cuff_cm) + "cm＝前脚の太さ（上） " + fmt(opts.leg.gu) + "cm＋ゆとり2.0cm）・袖丈（側辺） 本体" + fmt(slChecks.side_total_arc_cm) + "cm＋袖口リブ" + fmt(slChecks.rib_len_cm) + "cm＝" + fmt(slChecks.total_with_rib_cm) + "cm（前脚の長さの合計 " + fmt(slChecks.sleeve_len_target_cm) + "cm と一致）・袖口リブ 仕上がり一周 " + fmt(slChecks.rib_fin_cm) + "cm（前脚の下の太さ " + fmt(opts.leg.gl) + "cm＋3.0cm）・裁断 " + fmt(slChecks.rib_cut_cm) + "cm・仕上がりの長さ " + fmt(slChecks.rib_len_cm) + "cm（袖丈の20%）・帯の裁断幅 " + fmt(slChecks.rib_band_cut_cm) + "cm ×2本（帯の裁断幅の式は仮置き）");
+          // 袖丈の根拠の表示: 帯モード（第1弾・第2弾）は 2026-12-28 決定の
+          // 「（⑧-1＋⑧-2）－4.0cm」の内訳を出す。個別は従来通り本人の
+          // 前脚の長さの合計と一致する旨を出す。
+          var sleeveBasisTxt;
+          if (opts.sleeveLenKind === "mean") sleeveBasisTxt = "（袖丈 " + fmt(slChecks.total_with_rib_cm) + "cm＝平均の⑧-1＋⑧-2 " + fmt(opts.leg.mean12) + "cm－4.0cm）";
+          else if (opts.sleeveLenKind === "min") sleeveBasisTxt = "（袖丈 " + fmt(slChecks.total_with_rib_cm) + "cm＝下限の子の⑧-1＋⑧-2 " + fmt(opts.leg.min12) + "cm－4.0cm）";
+          else sleeveBasisTxt = "（前脚の長さの合計 " + fmt(slChecks.sleeve_len_target_cm) + "cm と一致）";
+          info.push("長袖: 袖山の弧長 前 " + fmt(slChecks.cap.arc_front_mm / 10) + "cm・後 " + fmt(slChecks.cap.arc_back_mm / 10) + "cm（身頃の袖ぐりの輪と等長＝倍率なし。ユーザー決定 2026-11-29）・袖山の高さ " + fmt(slChecks.cap.height_mm / 10) + "cm・筒は足側へ絞らず真っ直ぐ（足側の周 " + fmt(slChecks.circ_at_cuff_cm) + "cm＝前脚の太さ（上） " + fmt(opts.leg.gu) + "cm＋ゆとり2.0cm）・袖丈（側辺） 本体" + fmt(slChecks.side_total_arc_cm) + "cm＋袖口リブ" + fmt(slChecks.rib_len_cm) + "cm＝" + fmt(slChecks.total_with_rib_cm) + "cm" + sleeveBasisTxt + "・袖口リブ 仕上がり一周 " + fmt(slChecks.rib_fin_cm) + "cm（前脚の下の太さ " + fmt(opts.leg.gl) + "cm＋3.0cm）・裁断 " + fmt(slChecks.rib_cut_cm) + "cm・仕上がりの長さ " + fmt(slChecks.rib_len_cm) + "cm（袖丈の20%）・帯の裁断幅 " + fmt(slChecks.rib_band_cut_cm) + "cm ×2本（帯の裁断幅の式は仮置き）");
           var cuffPass = patCuffRibPass(opts.leg.gl, slChecks.rib_fin_cm);
           if (opts.sleeveLenKind) {
-            info.push("袖の長さ: " + (opts.sleeveLenKind === "mean" ? "第2弾（帯の平均の長さ）" : "第1弾（帯の下限の長さ）") + "で作成（袖丈 " + fmt(slChecks.total_with_rib_cm) + "cm。ユーザー決定 2026-12-27）");
+            info.push("袖の長さ: " + (opts.sleeveLenKind === "mean"
+              ? "第2弾（平均の⑧-1＋⑧-2－4.0cm）で作成（袖丈 " + fmt(slChecks.total_with_rib_cm) + "cm＝平均の⑧-1＋⑧-2 " + fmt(opts.leg.mean12) + "cm－4.0cm。ユーザー決定 2026-12-28）"
+              : "第1弾（下限の子の⑧-1＋⑧-2－4.0cm）で作成（袖丈 " + fmt(slChecks.total_with_rib_cm) + "cm＝下限の子の⑧-1＋⑧-2 " + fmt(opts.leg.min12) + "cm－4.0cm。ユーザー決定 2026-12-28）"));
           }
           info.push("袖口リブの通しチェック: 仕上がり" + fmt(slChecks.rib_fin_cm) + "cm×（1＋リブ伸縮率" + fmt(patRibStretchPct) + "%）＝" + fmt(cuffPass.stretchedCm) + "cm／前脚の下の太さ×1.8＝" + fmt(cuffPass.needCm) + "cm → " + (cuffPass.ok ? "通ります" : "届きません"));
           var cuffWarnB = patCuffRibWarn(opts.leg.gl, slChecks.rib_fin_cm);
@@ -10999,30 +11014,38 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
               });
               if (okAll) flN++;
             });
-            // 長袖の袖丈の基準（ユーザー決定 2026-12-27）: 前脚の長さの
-            // 合計（3区間そろった子のみ）について、他の項目と同じ
-            // 中央値±5cm除外をした後の最小値（第1弾の長さ）と平均値
-            // （第2弾の長さ）を併せて持つ。
-            var flTotals = [];
+            // 長袖の袖丈の基準（ユーザー決定 2026-12-27、2026-12-28改定）:
+            // 前脚の長さの合計（3区間そろった子のみ）について、他の項目と
+            // 同じ中央値±5cm除外をした後で、合計そのものの最小値
+            // （totalMin）と平均値（totalMean）に加えて、合計が最小の子の
+            // （⑧-1＋⑧-2）（min12）と、残った子全員の（⑧-1＋⑧-2）の
+            // 平均（mean12）を併せて持つ。袖丈の目標合計は、第1弾が
+            // min12－4.0cm、第2弾が mean12－4.0cm（2026-12-28決定。
+            // 区間の長さは関節沿いの長さで、立つと関節ごとに曲がる分、
+            // 直線では短くなるための補正）。
+            var flDogs = [];
             mem.forEach(function (d) {
-              var t = 0, okT = true;
-              ["front_leg_length_1", "front_leg_length_2", "front_leg_length_3"].forEach(function (k) {
+              var t = 0, s12 = 0, okT = true;
+              ["front_leg_length_1", "front_leg_length_2", "front_leg_length_3"].forEach(function (k, ki) {
                 var v = d[k];
-                if (v === null || v === undefined || !isFinite(Number(v))) okT = false; else t += Number(v);
+                if (v === null || v === undefined || !isFinite(Number(v))) okT = false;
+                else { t += Number(v); if (ki < 2) s12 += Number(v); }
               });
-              if (okT) flTotals.push(t);
+              if (okT) flDogs.push({ total: t, l12: s12 });
             });
-            var flTotalMin = null, flTotalMean = null;
-            if (flTotals.length) {
-              var srtT = flTotals.slice().sort(function (a, c) { return a - c; });
+            var flTotalMin = null, flTotalMean = null, flMin12 = null, flMean12 = null;
+            if (flDogs.length) {
+              var srtT = flDogs.map(function (e) { return e.total; }).sort(function (a, c) { return a - c; });
               var midT = srtT.length >> 1;
               var medT = srtT.length % 2 ? srtT[midT] : (srtT[midT - 1] + srtT[midT]) / 2;
-              var keptT = flTotals.filter(function (v) { return Math.abs(v - medT) <= 5; });
-              if (!keptT.length) keptT = flTotals.slice();
-              var sumT = 0, minT = keptT[0];
-              keptT.forEach(function (v) { sumT += v; if (v < minT) minT = v; });
-              flTotalMin = Math.round(minT * 1000) / 1000;
-              flTotalMean = Math.round((sumT / keptT.length) * 1000) / 1000;
+              var keptD = flDogs.filter(function (e) { return Math.abs(e.total - medT) <= 5; });
+              if (!keptD.length) keptD = flDogs.slice();
+              var sumT = 0, sum12 = 0, minD = keptD[0];
+              keptD.forEach(function (e) { sumT += e.total; sum12 += e.l12; if (e.total < minD.total) minD = e; });
+              flTotalMin = Math.round(minD.total * 1000) / 1000;
+              flTotalMean = Math.round((sumT / keptD.length) * 1000) / 1000;
+              flMin12 = Math.round(minD.l12 * 1000) / 1000;
+              flMean12 = Math.round((sum12 / keptD.length) * 1000) / 1000;
             }
             // ロンパース用: 後脚の長さ（1・2・3そろった子）の合計について、
             // 他の項目と同じ中央値±5cm除外をした後の最小値の子の区間を
@@ -11057,7 +11080,8 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
               gu: flMeans["front_leg_girth_up"], gl: flMeans["front_leg_girth_low"],
               l1: flMeans["front_leg_length_1"], l2: flMeans["front_leg_length_2"], l3: flMeans["front_leg_length_3"],
               n: flN, complete: flComplete,
-              totalMin: flTotalMin, totalMean: flTotalMean
+              totalMin: flTotalMin, totalMean: flTotalMean,
+              min12: flMin12, mean12: flMean12
             };
             var targets = null;
             if (chestM !== null) {
@@ -11145,17 +11169,31 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
                        desc: breed + "の SIZE" + band.name + "（胴まわり " + band.lo + "〜" + band.hi + "cm）の長袖 ・ 前脚の太さ・長さのデータがありません" };
             }
             var frontLegForGen = band.frontLeg;
-            if (patItem === "longsleeve" && band.frontLeg.complete && band.frontLeg.totalMin !== null && band.frontLeg.totalMean !== null) {
+            if (patItem === "longsleeve" && band.frontLeg.complete && band.frontLeg.min12 !== null && band.frontLeg.mean12 !== null) {
               var segSum = band.frontLeg.l1 + band.frontLeg.l2 + band.frontLeg.l3;
-              var tgtTotal = patSleeveLen === "mean" ? band.frontLeg.totalMean : band.frontLeg.totalMin;
+              // 袖丈の目標合計（ユーザー決定 2026-12-28）: 第1弾は下限の子の
+              // （⑧-1＋⑧-2）－4.0cm、第2弾は除外後の平均の（⑧-1＋⑧-2）
+              // －4.0cm。区間の配分は帯平均の配分のまま、合計だけを
+              // 目標に合わせて拡縮する。
+              var base12 = patSleeveLen === "mean" ? band.frontLeg.mean12 : band.frontLeg.min12;
+              var tgtTotal = Math.round((base12 - 4.0) * 1000) / 1000;
               var segScale = segSum > 0 ? tgtTotal / segSum : 1;
+              // 移行の計算に使う⑧-1（l1Trans）は、従来の拡縮（第1弾は
+              // totalMin、第2弾は totalMean へ合わせた区間）のままにする
+              // （ユーザー決定 2026-12-28: 移行は今のままの作りで変え
+              // ない。袖丈の短縮は、移行が終わった後の筒だけに効かせる）。
+              var refTotal = patSleeveLen === "mean" ? band.frontLeg.totalMean : band.frontLeg.totalMin;
+              var segScaleRef = (segSum > 0 && refTotal !== null && refTotal !== undefined) ? refTotal / segSum : segScale;
+              var l1Trans = Math.round(band.frontLeg.l1 * segScaleRef * 1000) / 1000;
               frontLegForGen = {
                 gu: band.frontLeg.gu, gl: band.frontLeg.gl,
                 l1: Math.round(band.frontLeg.l1 * segScale * 1000) / 1000,
                 l2: Math.round(band.frontLeg.l2 * segScale * 1000) / 1000,
                 l3: Math.round(band.frontLeg.l3 * segScale * 1000) / 1000,
+                l1Trans: l1Trans,
                 n: band.frontLeg.n, complete: band.frontLeg.complete,
                 totalMin: band.frontLeg.totalMin, totalMean: band.frontLeg.totalMean,
+                min12: band.frontLeg.min12, mean12: band.frontLeg.mean12,
                 sleeveLenKind: patSleeveLen, sleeveTotal: tgtTotal
               };
             }
@@ -11547,7 +11585,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
             var sc = sets.longsleeve.pattern.longsleeve;
             var cuffPassD = patCuffRibPass(inp.frontLeg.gl, sc.rib_fin_cm);
             var cuffWarnD = patCuffRibWarn(inp.frontLeg.gl, sc.rib_fin_cm);
-            patDiff.innerHTML = '<p class="hint">長袖Tシャツ（自前構築の身頃＋袖）: 袖山の弧長 前 ' + fmt(sc.cap.arc_front_mm / 10) + "cm・後 " + fmt(sc.cap.arc_back_mm / 10) + "cm（身頃の袖ぐりの輪と等長）・袖山の高さ " + fmt(sc.cap.height_mm / 10) + "cm・筒は足側へ絞らず真っ直ぐ（足側の周 " + fmt(sc.circ_at_cuff_cm) + "cm＝前脚の太さ（上） " + (inp.bandMode ? "帯平均（" + inp.frontLeg.n + "頭）" : "実測") + " " + fmt(inp.frontLeg.gu) + "cm＋ゆとり2.0cm）・袖丈（側辺） 本体" + fmt(sc.side_total_arc_cm) + "cm＋袖口リブ" + fmt(sc.rib_len_cm) + "cm＝" + fmt(sc.total_with_rib_cm) + "cm" + (inp.bandMode ? (inp.frontLeg.sleeveLenKind === "mean" ? "（帯の平均の長さで作成：第2弾）" : "（帯の下限の長さで作成：第1弾）") : "（前脚の長さの合計と一致）") + "。袖口リブ: 仕上がり一周 " + fmt(sc.rib_fin_cm) + "cm（前脚の下の太さ " + (inp.bandMode ? "帯平均（" + inp.frontLeg.n + "頭）" : "実測") + " " + fmt(inp.frontLeg.gl) + "cm＋3.0cm）・裁断 " + fmt(sc.rib_cut_cm) + "cm・仕上がりの長さ " + fmt(sc.rib_len_cm) + "cm（袖丈の20%）・帯の裁断幅 " + fmt(sc.rib_band_cut_cm) + "cm ×2本（帯の裁断幅の式は仮置き）。通しチェック: 仕上がり×（1＋リブ伸縮率" + fmt(patRibStretchPct) + "%）＝" + fmt(cuffPassD.stretchedCm) + "cm／下の太さ×1.8＝" + fmt(cuffPassD.needCm) + "cm → " + (cuffPassD.ok ? "通ります" : "届きません") + "。袖山のくぼみの深さ4.0mmは仮置きです。</p>" + (cuffWarnD ? '<p class="hint">' + cuffWarnD + "</p>" : "");
+            patDiff.innerHTML = '<p class="hint">長袖Tシャツ（自前構築の身頃＋袖）: 袖山の弧長 前 ' + fmt(sc.cap.arc_front_mm / 10) + "cm・後 " + fmt(sc.cap.arc_back_mm / 10) + "cm（身頃の袖ぐりの輪と等長）・袖山の高さ " + fmt(sc.cap.height_mm / 10) + "cm・筒は足側へ絞らず真っ直ぐ（足側の周 " + fmt(sc.circ_at_cuff_cm) + "cm＝前脚の太さ（上） " + (inp.bandMode ? "帯平均（" + inp.frontLeg.n + "頭）" : "実測") + " " + fmt(inp.frontLeg.gu) + "cm＋ゆとり2.0cm）・袖丈（側辺） 本体" + fmt(sc.side_total_arc_cm) + "cm＋袖口リブ" + fmt(sc.rib_len_cm) + "cm＝" + fmt(sc.total_with_rib_cm) + "cm" + (inp.bandMode ? (inp.frontLeg.sleeveLenKind === "mean" ? "（平均の⑧-1＋⑧-2－4.0cmで作成：第2弾）" : "（下限の子の⑧-1＋⑧-2－4.0cmで作成：第1弾）") : "（前脚の長さの合計と一致）") + "。袖口リブ: 仕上がり一周 " + fmt(sc.rib_fin_cm) + "cm（前脚の下の太さ " + (inp.bandMode ? "帯平均（" + inp.frontLeg.n + "頭）" : "実測") + " " + fmt(inp.frontLeg.gl) + "cm＋3.0cm）・裁断 " + fmt(sc.rib_cut_cm) + "cm・仕上がりの長さ " + fmt(sc.rib_len_cm) + "cm（袖丈の20%）・帯の裁断幅 " + fmt(sc.rib_band_cut_cm) + "cm ×2本（帯の裁断幅の式は仮置き）。通しチェック: 仕上がり×（1＋リブ伸縮率" + fmt(patRibStretchPct) + "%）＝" + fmt(cuffPassD.stretchedCm) + "cm／下の太さ×1.8＝" + fmt(cuffPassD.needCm) + "cm → " + (cuffPassD.ok ? "通ります" : "届きません") + "。袖山のくぼみの深さ4.0mmは仮置きです。</p>" + (cuffWarnD ? '<p class="hint">' + cuffWarnD + "</p>" : "");
             patPreview.innerHTML =
               (inp.bandMode ? "" : patDeviationNotice(inp)) +
               '<div class="pat-set"><h3>長袖Tシャツ</h3>' + sets.longsleeve.svg + "</div>";
@@ -12879,7 +12917,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-12-27-r92";
+        var BUILD_ID = "prod-2026-12-28-r93";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
