@@ -8,7 +8,7 @@
 
 <script id="pinforme-latest-version-guard">
 (function(){
-  const PINFORME_BUILD_ID="20261218-navi-v4-b55";
+  const PINFORME_BUILD_ID="20261229-navi-v4-b56";
 
   function forceFresh(reason){
     try{
@@ -3236,7 +3236,7 @@ function pinV2Planned(){
   const change = document.querySelector('[name="v2Change"]:checked')?.value;
   const changed = [...document.querySelectorAll('[name="v2Changed"]:checked')].map(e=>Number(e.value));
   const manual = [...document.querySelectorAll('[name="v2Manual"]:checked')].map(e=>Number(e.value));
-  return [...new Set([...manual, ...(PIN_V2.mode==='add' ? [] : pinV2Missing()), ...(change==='unknown' || pinV2Growing() ? pinV2Needed() : change==='changed' ? changed : [])])].sort((a,b)=>a-b);
+  return [...new Set([...manual, ...(PIN_V2.mode==='add' ? [] : pinV2Missing()), ...(change==='unknown' ? pinV2Needed() : change==='changed' ? changed : [])])].sort((a,b)=>a-b);
 }
 function pinV2UpdatePlan(){
   const change = document.querySelector('[name="v2Change"]:checked')?.value;
@@ -3263,7 +3263,7 @@ function pinV2ChangePage(){
     <details id="v2ManualDetails"><summary>目的の服を変えずに、項目を追加・再採寸する</summary>
       <p class="note">測っていない部位の追加や、念のための測り直しにも使えます。今回の服に必要な不足項目は自動で追加されます。</p>
       <div id="v2ManualItems"></div></details>
-    <p id="v2Growth" class="note" hidden>成長中のわんちゃんは、今回のお洋服に必要な部位を測り直す設定にしています（12か月未満を目安）。</p>
+    <p id="v2Growth" class="note" hidden>成長中のわんちゃんです（12か月未満を目安）。「分からない・確認したい」を選んだ場合は、今回のお洋服に必要な部位を測り直します。</p>
     <p id="v2Plan" role="status"></p>
     <p id="v2ChangeError" role="alert" style="color:var(--err)"></p>
     <button type="button" id="v2ChangeNext" class="v2-primary">この内容で進む</button>
