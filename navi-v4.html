@@ -42,11 +42,11 @@ input[type=file]{max-width:100%}
 #dogInfoPage .sex-row label{min-width:0}
 #dogInfoPage label.confirm>span{min-width:0}
 .wrap{max-width:560px;margin:0 auto;padding:20px 16px 48px}
-.brand{display:flex;align-items:center;gap:8px;text-align:left;margin:0 0 6px}
+.brand{text-align:center;margin:10px 0 4px}
 .brand-logo{display:block;width:min(240px,68%);height:auto;margin:0 auto}
-.brand .paw{font-size:18px}
-.brand .word{font-size:19px;font-weight:800;letter-spacing:.12em;color:var(--brand)}
-.brand .sub{font-size:12px;letter-spacing:.2em;color:#8e8e93;margin-top:0}
+.brand .paw{font-size:28px}
+.brand .word{font-size:30px;font-weight:800;letter-spacing:.18em;color:var(--brand)}
+.brand .sub{font-size:12px;letter-spacing:.3em;color:#8e8e93;margin-top:2px}
 h1{font-size:22px;line-height:1.4;margin:14px 0 10px}
 h2{font-size:18px;margin:18px 0 8px}
 .card-box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin:14px 0}
@@ -72,8 +72,7 @@ body.on-choice #progressHeader{display:block}
 .segbar .seg.divider-after::after{content:"";position:absolute;right:-4px;top:-3px;width:2px;height:14px;background:#1c1c1e}
 /* ===== 測定画面（シート型をページ本体として実装） ===== */
 /* B6：キー寸法は実測した「正常時」の固定値で組み直した（§12）。キーパッド＋決定行は .kp-zone として下部に独立させ、兄弟要素の高さ変化に影響されない。収まらない小画面ではステップ全体のスクロールにフォールバックする */
-/* 2026-11-15：viewport-fit=cover で時計（ステータスバー）に内容が被る端末向けに、上方向の安全余白をステップ内側に確保する。余白ゼロの環境では従来どおり（box-sizing:border-box のため総高は不変で、差分は kp-zone の自動余白が吸収する） */
-.step.active{display:flex;flex-direction:column;height:calc(var(--v4h) - var(--progH));overflow-y:auto;overflow-x:hidden;background:var(--bg);padding-top:env(safe-area-inset-top)}
+.step.active{display:flex;flex-direction:column;height:calc(var(--v4h) - var(--progH));overflow-y:auto;overflow-x:hidden;background:var(--bg)}
 /* B8：ユーザーの手描きモック（2026-10-25 07:51）に沿ってヘッダーを作り替えた。左＝大きな黒丸に白抜き数字（その項目のグループ内通し番号）、右列＝項目名（大きく）／位置テキスト（「5項目のうち 3項目め／残り2項目」）／その真下にセグメント式ゲージ（.hd-gauge、様式はB7のバーと同一）。B7の .step-pos（n/総数）はこのヘッダーに置き換え、廃止した（二重表示にしない）。長い項目名（首の長さ(スヌーズ)等）でも位置テキストとゲージの幅が潰れないよう、タイトルと位置情報は右列に縦積みする */
 .step .sheet-head{display:flex;align-items:center;gap:10px;height:74px;padding:8px 12px;flex:none}
 .step .sheet-head .num{background:var(--ink);color:#fff;border-radius:50%;width:48px;height:48px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:23px;line-height:1;flex:none}
@@ -232,18 +231,10 @@ body.on-choice #progressHeader{display:block}
 /* ===== 入口・フォーム系 ===== */
 .entry-card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px;margin:14px 0}
 .entry-card h2{margin-top:0}
-#pinEarlyPushArea .entry-card{border:2px solid #17171a;background:#f6f6f4}
-#pinEarlyPushArea .push-reco{display:inline-block;background:#17171a;color:#fff;font-size:11px;font-weight:700;border-radius:999px;padding:2px 10px;margin-bottom:6px}
-#pinKeyIssuePage .wrap{padding-top:10px}
-#pinKeyIssuePage h1{margin:6px 0 6px;font-size:20px}
-#pinKeyIssuePage .key-head{display:flex;gap:12px;align-items:stretch;margin-bottom:12px}
-#pinKeyIssuePage .key-head-text{flex:1 1 auto;min-width:0}
-#pinKeyIssuePage .key-head-text p{margin:0}
-#pinKeyIssuePage #pinEarlyProceedBtn{flex:0 0 33%;width:auto;margin-top:0;font-size:16px}
 .v2-primary{width:100%;background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700;margin-top:10px}
 /* 入口（homePage）だけ詰める：新規＋お客様キーの2枚、再開カードが増えた3枚でもスクロールなしで収める。文字サイズは変えず、ロゴと余白だけを調整 */
 #homePage .wrap{padding:10px 16px 20px}
-#homePage .brand{display:block;margin:0}
+#homePage .brand{margin:0}
 #homePage .brand-logo{width:128px;margin:0}
 #homePage .home-head{display:flex;align-items:center;gap:14px}
 #homePage .home-head .brand{margin:0;text-align:left;flex:0 0 auto}
@@ -275,9 +266,6 @@ body.on-choice #progressHeader{display:block}
 .owner-choice .n{display:block;font-size:13px;color:#5a5a5e;margin-top:3px}
 .dog-card{border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0;background:#fff}
 .dog-card .dog-title{font-weight:800;margin:0 0 8px}
-.dog-card .dog-advice{margin:0 0 10px;padding:10px 12px;border-radius:10px;background:#f4f1ec;font-size:14px;line-height:1.6}
-.dog-card .dog-advice .sz{font-weight:800;font-size:16px}
-.dog-card .dog-advice .sub{display:block;color:#666;font-size:12.5px;margin-top:2px}
 .dog-card button{width:100%;margin-top:8px;text-align:left}
 .dog-card button .t{display:block;font-weight:700}
 .dog-card button .n{display:block;font-size:12px;color:#5a5a5e}
@@ -333,12 +321,6 @@ label.confirm input{margin-top:4px;width:20px;height:20px;flex:none}
 .modal .modal-card{background:#fff;max-width:520px;margin:8vh auto;padding:20px 16px;border-radius:16px;max-height:84vh;overflow-y:auto}
 #pinDraftStatus{display:none;background:#eeeef0;border:1px solid #c9c9ce;border-radius:10px;padding:10px;font-size:13px;margin:10px 0}
 </style>
-<link rel="manifest" href="manifest-test.webmanifest">
-<meta name="theme-color" content="#111111">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="採寸ナビ">
 </head>
 <body>
 <div id="testBadge" role="button" tabindex="0">確認用テストモード（送信されません）</div>
@@ -367,9 +349,9 @@ label.confirm input{margin-top:4px;width:20px;height:20px;flex:none}
       <p class="note">Instagramの中で開いたままだと、写真の送信などでエラーになることがあります。右上の「…」を押して「ブラウザで開く」を選び、いつものブラウザ（Safari・Chrome）で開き直すのがおすすめです。このまま続けることもできます。</p>
     </div>
     <div class="home-grid">
-      <div class="entry-card home-tile" id="pinNewTile">
+      <div class="entry-card home-tile">
         <h2>初めての採寸</h2>
-        <p class="note" id="homeNewDesc">採寸データを登録し、カルテを作成します。</p>
+        <p class="note">採寸データを登録し、カルテを作成します。</p>
         <button type="button" class="v2-primary" id="homeNewBtn">採寸を始める</button>
       </div>
       <div id="pinResumeDraftBox" class="entry-card home-tile tile-off">
@@ -435,8 +417,8 @@ label.confirm input{margin-top:4px;width:20px;height:20px;flex:none}
     <p>愛犬の情報を入力して、PINFORMEの採寸を始めましょう。<br>採寸は愛犬がリラックスした状態で行ってください。<br>自動保存されます。途中で閉じても、続きから入力できます。<br><span class="note">※同じ端末・同じブラウザで開いたときだけ有効です。</span></p>
     <div class="privacy-box">
       <label class="confirm" style="margin:0;border:0;background:transparent;padding:0"><input type="checkbox" id="pinAnonymousMode"><span><strong>個人情報を入力せずに採寸へ協力する</strong></span></label>
-      <p style="font-size:13px;line-height:1.7">飼い主様の名前・メールアドレス・電話番号は不要です。わんちゃんの名前と写真も省略できます。お客様キーで次回の再採寸や別のわんちゃんの追加につなげられます。メールアドレスを登録すると、お客様キーをメールでもお送りします。登録しない場合、キーは保存完了画面だけのお渡しになり、なくした時の再発行はInstagramのDMでの本人確認が必要です。</p>
-      <p id="pinAnonymousNote" hidden style="font-size:13px;line-height:1.7">メールは送信しません。保存完了画面のお客様キーを必ず保管してください（スクリーンショットでの保存がおすすめです）。キーをなくした場合、再発行はInstagramのDMで本人確認をして行います。また、こちらからご連絡する手段もなくなります。カルテはその場でPDF保存できます。DMでのお届けも希望できます（DMではInstagramアカウントが分かります）。</p>
+      <p style="font-size:13px;line-height:1.7">飼い主様の名前・メールアドレス・電話番号は不要です。わんちゃんの名前と写真も省略できます。お客様キーで次回の再採寸や別のわんちゃんの追加につなげられます。</p>
+      <p id="pinAnonymousNote" hidden style="font-size:13px;line-height:1.7">メールは送信しません。保存完了画面のお客様キーを必ず保管してください。カルテはその場でPDF保存できます。DMでのお届けも希望できます（DMではInstagramアカウントが分かります）。</p>
     </div>
     <div class="field"><label for="ownerName">ご主人様の名前 <span class="req">必須</span></label><input id="ownerName" type="text" autocomplete="name"></div>
     <div class="field"><label for="recoveryEmail">メールアドレス <span class="req">必須</span></label><input id="recoveryEmail" type="email" required autocomplete="email" placeholder="例）name@example.com">
@@ -448,8 +430,7 @@ label.confirm input{margin-top:4px;width:20px;height:20px;flex:none}
         <button type="button" class="suffix" data-value="ちゃん">ちゃん</button>
         <input type="hidden" id="dogSuffix" value="くん">
       </div></div>
-    <div class="field"><label for="dogBreed">犬種 <span class="req">必須</span></label><select id="dogBreed"><option value="">選んでください</option><option value="ミニチュアピンシャー">ミニチュアピンシャー</option><option value="イタリアングレーハウンド">イタリアングレーハウンド</option><option value="ミニチュアダックスフンド">ミニチュアダックスフンド</option><option value="カニンヘンダックスフンド">カニンヘンダックスフンド</option><option value="スタンダードダックスフンド">スタンダードダックスフンド</option><option value="トイマンチェスターテリア">トイマンチェスターテリア</option><option value="ポメラニアン">ポメラニアン</option><option value="その他">その他</option></select></div>
-    <div class="field" id="dogBreedOtherField" hidden><label for="dogBreedOther">犬種を入力</label><input id="dogBreedOther" type="text" placeholder="犬種を入力"></div>
+    <div class="field"><label for="dogBreed">犬種 <span class="req">必須</span></label><input id="dogBreed" type="text" placeholder="犬種を入力"></div>
     <fieldset id="pinDogAppearance" hidden><legend>耳と尻尾のタイプ <span class="req">必須</span></legend>
       <p class="note">愛犬に近いものを1つ選んでください。</p>
       <div class="appearance-grid">
@@ -478,7 +459,7 @@ label.confirm input{margin-top:4px;width:20px;height:20px;flex:none}
 <!-- わんちゃんの情報 -->
 <section class="page" id="dogInfoPage">
   <div class="wrap">
-    <div class="brand"><div class="paw">🐾</div><div class="word">PINFORME</div><div class="sub">採寸ナビ</div></div>
+    <div class="brand"><div class="word" style="font-size:22px">PINFORME</div><div class="sub">DOG WEAR MEASUREMENT NAVI</div></div>
     <h1 id="dogInfoTitle">わんちゃんの情報</h1>
     <div class="summary-box"><div><small>ご主人様の名前</small><strong id="ownerDisplay">—</strong></div><div><small>わんちゃんの名前</small><strong id="dogDisplay">—</strong></div></div>
     <div class="field"><label>性別 <span class="rec">入力推奨</span></label>
@@ -509,29 +490,6 @@ label.confirm input{margin-top:4px;width:20px;height:20px;flex:none}
     </div>
     <p class="note">ここまでの入力は自動保存されています。途中で閉じても、続きから測れます。<br>※同じ端末・同じブラウザで開いたときだけ有効です。</p>
     <div class="nav-row"><button type="button" class="secondary" id="backStartBtn">← 戻る</button><button type="button" class="primary grow" id="startMeasureBtn">次へ ›</button></div>
-  </div>
-</section>
-
-<!-- お客様キー先行発行（登録直後） -->
-<section class="page" id="pinKeyIssuePage">
-  <div class="wrap">
-    <div class="brand"><div class="paw">🐾</div><div class="word">PINFORME</div><div class="sub">採寸ナビ</div></div>
-    <div class="key-head">
-      <div class="key-head-text">
-        <h1>お客様キーを発行しました</h1>
-        <p>カルテの表示や再採寸、<br>2匹目以降の登録に使います。</p>
-      </div>
-      <button type="button" class="primary" id="pinEarlyProceedBtn">採寸に進む</button>
-    </div>
-    <div class="key-box show">
-      <div style="font-weight:800">お客様キー</div>
-      <div class="note">この端末に保存しました。念のため、<br>コピーかスクリーンショットでも保管を。<br>キーは他の人に見せないでください。</div>
-      <div id="pinEarlyKeyValue" class="key-value"></div>
-      <button type="button" id="pinEarlyKeyCopyBtn" style="width:100%">お客様キーをコピー</button>
-    </div>
-    <div id="pinEarlyMailStatus" class="status" role="status" aria-live="polite"></div>
-    <div id="pinEarlyPushArea" style="margin-top:16px"></div>
-    <p class="note" style="margin-top:10px">通知は後からでも設定できます。</p>
   </div>
 </section>
 
@@ -1403,7 +1361,7 @@ const PIN_ITEMS = [
  {title:'首の長さ(ネック)', loc:'首の長さ', desc:'首の付け根から頭側へ、首の長さを測ります。', groups:[null]},
  {title:'首の長さ(スヌーズ)', loc:'首の長さ(スヌーズ)', desc:'首まわりを測った位置から、頭側のスヌーズを仕上げたい位置までの長さを測ります。', groups:[null]},
  {title:'頭まわり', loc:'頭まわり', desc:'頭の一番太い部分を一周測ります。', groups:[null]},
- {title:'前脚の間', loc:'前脚の間', desc:'正面から見て、左右の前脚の付け根の内側の間を測ります。', groups:[null]},
+ {title:'前脚の間', loc:'前脚の間', desc:'正面から見て、左右の前脚の内側の間を測ります。', groups:[null]},
  {title:'首の真ん中', loc:'首の真ん中', desc:'首の中でも一番細い部分を測ります', groups:[null]},
  {title:'尻尾の太さ', loc:'尻尾の太さ', desc:'付け根の一番太い部分を測ります', groups:[null]}
 ];
@@ -1419,7 +1377,6 @@ const KARTE_ROWS = [
 const PIN_V2_PRODUCTS = {
  undecided:{label:'未定（基本5項目）',items:[0,1,2,3,4]},
  research:{label:'必須5項目＋任意の追加10項目',items:Array.from({length:15},(_,i)=>i)},
- otherbreed:{label:'他の犬種（7項目）',items:[0,1,2,3,4,6,8]},
  tank:{label:'タンクトップ（5項目）',items:[0,1,2,3,4]},
  short:{label:'半袖（8項目）',items:[0,1,2,3,4,5,7,12]},
  long:{label:'長袖（8項目）',items:[0,1,2,3,4,5,7,12]},
@@ -1455,7 +1412,6 @@ const PIN_V2_WEAR_PRODUCTS = ['tshirt','raglan','hoodie','romper','pants'];
 const PIN_MEASURE_SETS = {
   core:{label:'必須5項目だけ測る', note:'首まわり・胴まわり・ウエスト・着丈・前身頃', items:[0,1,2,3,4], group:'basic', addName:'任意', product:'undecided'},
   all:{label:'全部の15項目を測る', note:'必須5項目＋任意の追加10項目', items:Array.from({length:15},(_,i)=>i), group:'basic', addName:'任意', product:'research'},
-  otherbreed:{label:'他の犬種用（7項目）', note:'必須5項目＋後脚の太さ・後脚の長さ', items:[0,1,2,3,4,6,8], group:'basic', single:true, name:'他の犬種用', product:'otherbreed'},
   tank:{label:'タンクトップ用（5項目）', note:'必須5項目だけ（首まわり・胴まわり・ウエスト・着丈・前身頃）', items:[0,1,2,3,4], group:'wear', single:true, name:'タンクトップ用', product:'tank'},
   tshirt:{label:'Tシャツ用（6項目）', note:'必須5項目＋前脚の太さ（袖まわり）', items:[0,1,2,3,4,5], group:'wear', single:true, name:'Tシャツ用', product:'tshirt'},
   raglan:{label:'ラグラン長袖用（7項目）', note:'必須5項目＋前脚の太さ・前脚の長さ', items:[0,1,2,3,4,5,7], group:'wear', single:true, name:'ラグラン長袖用', product:'raglan'},
@@ -1463,7 +1419,7 @@ const PIN_MEASURE_SETS = {
   romper:{label:'ロンパース／四脚タイプ用（15項目）', note:'必須5項目＋脚・首・頭まわりなど追加10項目の全部', items:Array.from({length:15},(_,i)=>i), group:'wear', single:true, name:'ロンパース／四脚タイプ用', product:'romper'},
   pants:{label:'ズボン用（4項目）', note:'下半身だけ：ウエスト＋後脚の太さ・後脚の長さ・尻尾の太さ', items:[2,6,8,14], group:'wear', single:true, name:'ズボン用', product:'pants'}
 };
-const PIN_MEASURE_SET_ORDER = ['core','all','otherbreed','tank','tshirt','raglan','hoodie','romper','pants'];
+const PIN_MEASURE_SET_ORDER = ['core','all','tank','tshirt','raglan','hoodie','romper','pants'];
 const PIN_MEASURE_SET_GROUPS = {basic:'基本の測り方', wear:'服で選ぶ'};
 let pinV2ScopeChoice = 'core'; /* 目的選択画面（新規フロー）での測定セット選択。pinV2Begin が PIN_V2.scope へ引き継ぐ */
 
@@ -1510,7 +1466,7 @@ try{ PIN_V2 = JSON.parse(localStorage.getItem(PIN_V2_KEY)||'null'); }catch(e){ P
 /* ================= 通信層（テストモードの遮断はここで一元管理） =================
    読み取り系RPC（照合・取得）は現行契約どおり実行する。
    書き込み系（保存・登録・アップロード・メール）はテストモードで遮断し、内容を記録する。 */
-const PIN_READ_RPCS = new Set(['get_remeasure_dogs','get_remeasure_snapshot_v1','get_remeasure_snapshot_v2','get_owner_recovery_contact_secure_v1','get_my_size_advice']);
+const PIN_READ_RPCS = new Set(['get_remeasure_dogs','get_remeasure_snapshot_v1','get_remeasure_snapshot_v2','get_owner_recovery_contact_secure_v1']);
 const PIN_TEST_LOG = [];
 let PIN_TEST_LAST_PAYLOAD = null;
 function pinTestLog(kind, detail){
@@ -1675,7 +1631,7 @@ function breedKey(value){
   return 'default';
 }
 function pinGetDogAppearance(){
-  if(breedKey(pinEffectiveBreed()) !== 'minipin') return '';
+  if(breedKey(document.getElementById('dogBreed')?.value) !== 'minipin') return '';
   const r = document.querySelector('input[name="dogAppearance"]:checked');
   return r && ['drop-short','drop-long','upright-short','upright-long'].includes(r.value) ? r.value : '';
 }
@@ -1685,29 +1641,9 @@ function pinRememberAppearance(id, value){
   const map = pinAppearanceCache(); map[String(id)] = value;
   try{ localStorage.setItem('PINFORME_DOG_APPEARANCE_V1', JSON.stringify(map)); }catch(e){}
 }
-const PIN_BREED_SELECT_VALUES = ['ミニチュアピンシャー','イタリアングレーハウンド','ミニチュアダックスフンド','カニンヘンダックスフンド','スタンダードダックスフンド','トイマンチェスターテリア','ポメラニアン'];
-function pinEffectiveBreed(){
-  const sel = document.getElementById('dogBreed');
-  if(!sel) return '';
-  if(sel.value === 'その他') return (document.getElementById('dogBreedOther')?.value || '').trim();
-  return (sel.value || '').trim();
-}
-function pinBreedSyncOther(){
-  const sel = document.getElementById('dogBreed');
-  const f = document.getElementById('dogBreedOtherField');
-  if(f && sel) f.hidden = sel.value !== 'その他';
-}
-function pinSetBreed(v){
-  const sel = document.getElementById('dogBreed'); if(!sel) return;
-  const other = document.getElementById('dogBreedOther');
-  const val = String(v || '').trim();
-  if(!val){ sel.value = ''; if(other) other.value = ''; }
-  else if(PIN_BREED_SELECT_VALUES.includes(val)){ sel.value = val; if(other) other.value = ''; }
-  else { sel.value = 'その他'; if(other) other.value = val; }
-  pinBreedSyncOther();
-}
 function pinApplyBreedGuide(){
-  const breed = breedKey(pinEffectiveBreed());
+  const breedField = document.getElementById('dogBreed');
+  const breed = breedKey(breedField?.value);
   const box = document.getElementById('pinDogAppearance');
   const appearance = pinGetDogAppearance();
   if(box) box.hidden = breed !== 'minipin';
@@ -1880,14 +1816,6 @@ function pinRefreshDraftButton(){
   box.classList.toggle('tile-off', !has);
   const btn = document.getElementById('resumeDraftBtn'); if(btn) btn.disabled = !has;
 }
-function pinRefreshNewButton(){
-  const box = document.getElementById('pinNewTile'); if(!box) return;
-  let key = ''; try{ key = pinformeNormalizeRemeasureKey(localStorage.getItem(PINFORME_OWNER_REMEASURE_KEY)||''); }catch(e){}
-  const linked = !!key;
-  box.classList.toggle('tile-off', linked);
-  const btn = document.getElementById('homeNewBtn'); if(btn) btn.disabled = linked;
-  const desc = document.getElementById('homeNewDesc'); if(desc) desc.textContent = linked ? 'この端末ではキーで登録済みです。' : '採寸データを登録し、カルテを作成します。';
-}
 const PIN_RESUME_VIEWS = ['startPage','dogInfoPage','finishPage','kartePage','pinV2Purpose','pinV2OwnerMenu','pinV2Change','pinV2OptionalChoice'];
 function pinDraftResumeView(state){
   for(const view of [state?.resumeView, state?.view]){
@@ -1937,7 +1865,7 @@ function savePINFORMEState(){
       pinDraftNotice("採寸値は一時保存しました。写真は保存できないため、再開時は写真を選び直してください。");
     }
   }
-  pinRefreshDraftButton(); pinRefreshNewButton();
+  pinRefreshDraftButton();
 }
 function restorePINFORMEState(continueDraft=false){
   try{ PINFORME_PHOTO_PROMO_CONSENT = localStorage.getItem("PINFORME_PHOTO_PROMO_CONSENT_V1")==="1"; }catch(e){}
@@ -1959,7 +1887,6 @@ function restorePINFORMEState(continueDraft=false){
   }catch(e){}
   pinSyncAnonymousMode();
   pinSyncSuffixButtons();
-  pinBreedSyncOther();
   PINFORME_SUBMITTED = state.submitted === true;
   if(Array.isArray(state.measurementInputs)){
     steps.forEach((step,index)=>{
@@ -2098,7 +2025,7 @@ function showPage(id){
 }
 function pinV2Page(id){ showPage(id); }
 function pinV2Home(){ renderHome(); showPage('homePage'); }
-function renderHome(){ pinRefreshDraftButton(); pinRefreshNewButton(); pinRefreshPendingGuard(); }
+function renderHome(){ pinRefreshDraftButton(); pinRefreshPendingGuard(); }
 
 /* ================= 進捗メーター（設計メモ §6.1） ================= */
 /* B12：服別セット（single:true）は「その服の必須」だけの単一グループで、全項目が必須になる。
@@ -2510,16 +2437,9 @@ function keypadPress(sec, key){
   /* 小数第1位まで入ったら次の欄へ自動で移る */
   if(/^\d{1,3}\.\d$/.test(v) && st.slot < 2) setActiveSlot(sec, st.group, st.slot+1);
 }
-/* 「次の入力欄へ」：未入力の最初の欄へ移る（案C、2026-11-17）。
-   小数入力時の自動送り（keypadPress）と重なると、自動で移った直後にこのボタンを押しただけで
-   3回目へ進み、2回目が空欄で残って「飛ばされた」ように見えた。そのため行き先を
-   「未入力の最初の欄」に変え、自動送りの直後に押しても未入力の欄に留まる／戻るようにする。
-   全部埋まっている場合は従来どおり（1つ進める／3回目では「決めて次へ」を目立たせる）。 */
+/* 「次の入力欄へ」：アクティブスロットを1つ進める。3回目ではその場に留まり「決めて次へ」を目立たせる */
 function goNextSlot(sec){
   const st = sheetState.get(sec);
-  const inputs = [...sec.querySelectorAll('.group-zone input.v4-num')];
-  const firstEmpty = inputs.findIndex(inp=>String(inp.value).trim()==='');
-  if(firstEmpty >= 0){ setActiveSlot(sec, st.group, firstEmpty); return; }
   if(st.slot < 2){ setActiveSlot(sec, st.group, st.slot + 1); return; }
   const next = sec.querySelector('.next-btn');
   if(next){ next.classList.remove('pulse'); void next.offsetWidth; next.classList.add('pulse'); }
@@ -2623,7 +2543,7 @@ function showStep(n){
 function showOptionalChoice(){
   const box = document.getElementById('pinV2OptionalChoice');
   box.innerHTML = `<div class="wrap">
-    <div class="brand"><div class="paw">🐾</div><div class="word">PINFORME</div><div class="sub">採寸ナビ</div></div>
+    <div class="brand"><div class="word" style="font-size:22px">PINFORME</div></div>
     <h1>必須5項目の入力ができました！</h1>
     <p>ご協力ありがとうございます。<strong>この5項目だけで採寸協力として送信できます。</strong></p>
     <p class="note">自動保存されています。今日はここで閉じても、続きから進められます。<br>※同じ端末・同じブラウザで開いたときだけ有効です。</p>
@@ -2707,7 +2627,7 @@ function pinV2Purpose(id=null, ownerSource=null){
        前回の目的が現行の定義に無い場合は 'research' に倒す（部分更新の既存フォールバックと同じ） */
     const prevProduct = previous && PIN_V2_PRODUCTS[previous.product] ? previous.product : 'research';
     box.innerHTML = `<div class="wrap">
-    <div class="brand"><div class="paw">🐾</div><div class="word">PINFORME</div><div class="sub">採寸ナビ</div></div>
+    <div class="brand"><div class="word" style="font-size:22px">PINFORME</div></div>
     <h1>採寸の目的</h1>
     <p id="v2PurposeDog"></p>
     <div class="card-box"><p>前回と同じ目的「${PIN_V2_PRODUCTS[prevProduct].label}」で再採寸します。</p><p class="note">目的を変える場合は、入口から新規の採寸としてはじめてください。</p></div>
@@ -2723,7 +2643,7 @@ function pinV2Purpose(id=null, ownerSource=null){
   pinV2PurposeStep = 'group';
   pinV2PurposeGroup = (PIN_MEASURE_SETS[pinV2ScopeChoice] || {}).group || 'basic';
   box.innerHTML = `<div class="wrap">
-    <div class="brand"><div class="paw">🐾</div><div class="word">PINFORME</div><div class="sub">採寸ナビ</div></div>
+    <div class="brand"><div class="word" style="font-size:22px">PINFORME</div></div>
     <h1 id="v2PurposeTitle">測る範囲を選んでください</h1>
     <p id="v2PurposeDog"></p>
     <div id="v2PurposeBody"></div>
@@ -2797,7 +2717,6 @@ function pinV2Begin(product, id=null, ownerSource=null, mode=''){
   resetNewDogSession();
   document.querySelectorAll('input[name=sex]').forEach(e=>e.checked = false);
   for(const fid of ['ownerName','dogName','dogBreed','recoveryEmail','recoveryPhone','weight','birthDate']){ const e = document.getElementById(fid); if(e) e.value = ''; }
-  pinSetBreed('');
   for(const fid of ['tipsConfirmed','dataConsent','photoPromoConsent','pinAnonymousMode']){ const e = document.getElementById(fid); if(e) e.checked = false; }
   pinSyncAnonymousMode();
   document.getElementById('sendStatus').textContent = '';
@@ -2812,7 +2731,7 @@ function pinV2Begin(product, id=null, ownerSource=null, mode=''){
   }catch(e){}
   if(previous){
     for(const [fid,value] of Object.entries({ownerName:previous.owner, dogName:previous.dogName, dogBreed:previous.breed, birthDate:previous.birthday, weight:previous.weight, recoveryEmail:previous.recoveryEmail||'', recoveryPhone:previous.recoveryPhone||''})){
-      const e = document.getElementById(fid); if(e){ if(fid === 'dogBreed') pinSetBreed(value); else e.value = value ?? ''; }
+      const e = document.getElementById(fid); if(e) e.value = value ?? '';
     }
     const suffix = document.getElementById('dogSuffix'); if(suffix && previous.suffix) suffix.value = previous.suffix;
     document.querySelectorAll('.name-row .suffix').forEach(b=>b.classList.toggle('active', b.dataset.value === getDogSuffix()));
@@ -2841,12 +2760,12 @@ function goDogInfo(){
   if(!pinValidateCustomerEmail()) return;
   const owner = document.getElementById("ownerName").value.trim();
   const dog = document.getElementById("dogName").value.trim();
-  const breed = pinEffectiveBreed();
+  const breed = document.getElementById("dogBreed").value.trim();
   const ok = document.getElementById("tipsConfirmed").checked;
   const dataConsent = document.getElementById("dataConsent")?.checked;
   if(!pinAnonymousActive() && !owner){ alert("ご主人様の名前を入力してください。"); return; }
   if(!pinAnonymousActive() && !dog){ alert("わんちゃんの名前を入力してください。"); return; }
-  if(!breed){ alert(document.getElementById("dogBreed").value === 'その他' ? "犬種を入力してください。" : "犬種を選んでください。"); return; }
+  if(!breed){ alert("犬種を入力してください。"); return; }
   if(breedKey(breed) === 'minipin' && !pinGetDogAppearance()){
     const err = document.getElementById('pinDogAppearanceError'); if(err) err.hidden = false;
     alert("耳と尻尾のタイプを1つ選んでください。"); return;
@@ -2877,7 +2796,6 @@ async function startMeasurements(){
   pinV2Persist();
   const first = PIN_V2.selected[0];
   if(first === undefined){ showFinish(); return; }
-  if(await pinEarlyKeyIssue(first)) return;
   showStep(first);
 }
 
@@ -2914,40 +2832,15 @@ async function pinV2Unlock(){
     const records = await Promise.all(dogs.map(async dog => pinV2FromServer(dog, await pinRpc('get_remeasure_snapshot_v2', {p_dog_id:dog.dog_id, p_remeasure_key:key}), contact, key)));
     if(generation !== pinV2UnlockGeneration || pinformeNormalizeRemeasureKey(input.value) !== key) return;
     pinV2StoreJSON('PINFORME_V2_RECORDS', records);
-    /* 推奨サイズ（キーに紐付いた子だけ・サーバー側で帯判定）。
-       取得できない場合は表示しないだけで、他の操作には影響しない。 */
-    try{
-      const advice = await pinRpc('get_my_size_advice', {p_key:key});
-      if(Array.isArray(advice)) for(const a of advice){
-        const r = records.find(x=>x.id===String(a.dog_id));
-        if(r) r.advice = a;
-      }
-    }catch(e){ /* 推奨サイズは任意表示。失敗しても進む */ }
     pinV2OwnerMenu(records);
   }catch(e){
     if(generation === pinV2UnlockGeneration) status.textContent = e.http ? 'お客様キーを確認してください。確認できない場合は、再発行の案内をご覧ください。' : (e.message || '確認できませんでした。');
   }finally{ button.disabled = false; }
 }
-function pinV2AdviceHTML(r){
-  const a = r.advice;
-  if(!a) return '';
-  if(a.status === 'accumulating') return '<p class="dog-advice">推奨サイズは、データが集まってから表示します。</p>';
-  if(a.status !== 'ok') return '';
-  const fmt = v => (v == null ? '' : (Math.round(Number(v)*10)/10).toString().replace(/\.0$/, ''));
-  let html = '<p class="dog-advice"><span class="sz">推奨サイズ SIZE ' + a.size_label + '</span>' +
-    '<span class="sub">胴まわり ' + fmt(a.chest) + 'cm → ' + fmt(a.band_lo) + '〜' + fmt(a.band_hi) + 'cm の帯のサイズです</span>';
-  if(a.near_edge && a.other_label != null) html += '<span class="sub">帯の境目に近い値です。隣の SIZE ' + a.other_label + ' も候補になります</span>';
-  if(a.measured_on){
-    const t = new Date(a.measured_on + 'T00:00:00');
-    const th = new Date(t.getFullYear(), t.getMonth() + 3, t.getDate());
-    if(new Date(pinTodayDate() + 'T00:00:00') >= th) html += '<span class="sub">採寸から3か月以上が経っています。再採寸すると、今の体型で判定できます</span>';
-  }
-  return html + '</p>';
-}
 function pinV2OwnerMenu(records){
   const box = document.getElementById('pinV2OwnerMenu');
   box.innerHTML = `<div class="wrap">
-    <div class="brand"><div class="paw">🐾</div><div class="word">PINFORME</div><div class="sub">採寸ナビ</div></div>
+    <div class="brand"><div class="word" style="font-size:22px">PINFORME</div></div>
     <div id="v2OwnerChoices">
       <h1>今回は何をしますか？</h1>
       <p>ご希望の操作をお選びください。</p>
@@ -2974,7 +2867,6 @@ function pinV2OwnerMenu(records){
     const title = document.createElement('p'); title.className = 'dog-title';
     title.textContent = (r.dogName ? r.dog : '名前未登録') + ' ／ 最新記録 ' + (r.history[0]?.date || '未採寸');
     card.append(title);
-    const adv = pinV2AdviceHTML(r); if(adv) card.insertAdjacentHTML('beforeend', adv);
     const mk = (cls, t, n, fn)=>{ const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.innerHTML = `<span class="t">${t}</span><span class="n">${n}</span>`; b.onclick = fn; return b; };
     card.append(
       mk('v2-update', '再採寸する', '服・目的を選び、必要な項目を測り直します。', ()=>pinV2Purpose(r.id)),
@@ -2993,7 +2885,6 @@ function pinV2OwnerMenu(records){
     const title = document.createElement('p'); title.className = 'dog-title';
     title.textContent = (r.dogName ? r.dog : '名前未登録') + ' ／ 最新記録 ' + (r.history[0]?.date || '未採寸');
     card.append(title);
-    const adv = pinV2AdviceHTML(r); if(adv) card.insertAdjacentHTML('beforeend', adv);
     const mkK = (cls, t, n, fn)=>{ const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.innerHTML = `<span class="t">${t}</span><span class="n">${n}</span>`; b.onclick = fn; return b; };
     card.append(mkK('v2-karte', 'カルテを見る', 'カルテが開きます。PDF保存はカルテの画面からできます。', ()=>pinV2ShowKarte(r.id)));
     karteList.append(card);
@@ -3033,7 +2924,7 @@ async function pinV2ShowKarte(id){
   resetNewDogSession();
   document.querySelectorAll('input[name=sex]').forEach(e=>e.checked = false);
   for(const [fid,value] of Object.entries({ownerName:r.owner, dogName:r.dogName, dogBreed:r.breed, birthDate:r.birthday, weight:r.weight, recoveryEmail:r.recoveryEmail||'', recoveryPhone:r.recoveryPhone||''})){
-    const e = document.getElementById(fid); if(e){ if(fid === 'dogBreed') pinSetBreed(value); else e.value = value ?? ''; }
+    const e = document.getElementById(fid); if(e) e.value = value ?? '';
   }
   const suffixEl = document.getElementById('dogSuffix'); if(suffixEl && r.suffix) suffixEl.value = r.suffix;
   document.querySelectorAll('.name-row .suffix').forEach(b=>b.classList.toggle('active', b.dataset.value === getDogSuffix()));
@@ -3077,7 +2968,7 @@ function pinV2Planned(){
   const change = document.querySelector('[name="v2Change"]:checked')?.value;
   const changed = [...document.querySelectorAll('[name="v2Changed"]:checked')].map(e=>Number(e.value));
   const manual = [...document.querySelectorAll('[name="v2Manual"]:checked')].map(e=>Number(e.value));
-  return [...new Set([...manual, ...(PIN_V2.mode==='add' ? [] : pinV2Missing()), ...(change==='unknown' || pinV2Growing() ? pinV2Needed() : change==='changed' ? changed : [])])].sort((a,b)=>a-b);
+  return [...new Set([...manual, ...(PIN_V2.mode==='add' ? [] : pinV2Missing()), ...(change==='unknown' ? pinV2Needed() : change==='changed' ? changed : [])])].sort((a,b)=>a-b);
 }
 function pinV2UpdatePlan(){
   const change = document.querySelector('[name="v2Change"]:checked')?.value;
@@ -3091,7 +2982,7 @@ function pinV2UpdatePlan(){
 function pinV2ChangePage(){
   const box = document.getElementById('pinV2Change');
   box.innerHTML = `<div class="wrap">
-    <div class="brand"><div class="paw">🐾</div><div class="word">PINFORME</div><div class="sub">採寸ナビ</div></div>
+    <div class="brand"><div class="word" style="font-size:22px">PINFORME</div></div>
     <h1>前回から体型に変化はありますか？</h1>
     <p>成長や体重の変化、お洋服の着心地の変化など、気付いた範囲で教えてください。分からない場合は、今回必要な部位を一緒に確認できます。</p>
     <p id="v2LastRecord"></p>
@@ -3104,7 +2995,7 @@ function pinV2ChangePage(){
     <details id="v2ManualDetails"><summary>目的の服を変えずに、項目を追加・再採寸する</summary>
       <p class="note">測っていない部位の追加や、念のための測り直しにも使えます。今回の服に必要な不足項目は自動で追加されます。</p>
       <div id="v2ManualItems"></div></details>
-    <p id="v2Growth" class="note" hidden>成長中のわんちゃんは、今回のお洋服に必要な部位を測り直す設定にしています（12か月未満を目安）。</p>
+    <p id="v2Growth" class="note" hidden>成長中のわんちゃんです（12か月未満を目安）。「分からない・確認したい」を選んだ場合は、今回のお洋服に必要な部位を測り直します。</p>
     <p id="v2Plan" role="status"></p>
     <p id="v2ChangeError" role="alert" style="color:var(--err)"></p>
     <button type="button" id="v2ChangeNext" class="v2-primary">この内容で進む</button>
@@ -3212,7 +3103,7 @@ function collectKarte(){
     measuredOn:textValue("pinMeasuredOn"),
     owner:pinAnonymousActive() ? "匿名希望" : textValue("ownerName"),
     dog:(textValue("dogName") || (pinAnonymousActive() ? pinAnonymousDogLabel() : "")) + getDogSuffix(),
-    breed:pinEffectiveBreed(),
+    breed:textValue("dogBreed"),
     dogAppearance:pinGetDogAppearance() || "",
     sex:sexChecked ? sexChecked.value : "",
     birthday:textValue("birthDate"),
@@ -3833,7 +3724,7 @@ async function pinV2FinishSaved(pending, receipt){
   }catch(e){ /* Save receipt remains authoritative; cached acknowledged data is shown. */ }
   const saved = PIN_V2.savedRecord;
   for(const [fid, value] of Object.entries({ownerName:saved.owner, dogName:saved.dogName, dogBreed:saved.breed, birthDate:saved.birthday, weight:saved.weight, recoveryEmail:saved.recoveryEmail, recoveryPhone:saved.recoveryPhone, pinMeasuredOn:pending.args.p_payload.measured_on})){
-    const el = document.getElementById(fid); if(el){ if(fid === 'dogBreed') pinSetBreed(value); else el.value = value ?? ''; }
+    const el = document.getElementById(fid); if(el) el.value = value ?? '';
   }
   const suffixEl = document.getElementById('dogSuffix'); if(suffixEl && saved.suffix){ suffixEl.value = saved.suffix; pinSyncSuffixButtons(); }
   pinSetAnonymousMode(saved.anonymous);
@@ -3856,82 +3747,6 @@ async function pinV2FinishSaved(pending, receipt){
   document.getElementById('pinformePostSaveChoice').style.display = 'block';
   pinShowKarteSaveModal();
   savePINFORMEState();
-}
-/* ================= お客様キー先行発行（登録を採寸の前へ） =================
-   新規フローでは、採寸を始める時点で飼い主・犬を登録し、キーを先に渡す。
-   送信シーケンス側は ownerId / serverDogId があれば作成を飛ばす作りのため、
-   ここで作っておけば二重作成にはならない。失敗時は従来どおり送信時に作る。 */
-let pinEarlyFirstStep = null;
-let pinEarlyWired = false;
-async function pinEarlyRegister(){
-  const record = pinV2Snapshot();
-  const base = {owner_name:record.anonymous ? '匿名希望' : record.owner || null, dog_name:record.dogName || null,
-    breed:record.breed || null, sex:record.sex || null, birth_date:record.birthday || null, weight:record.weight};
-  let blocked = '';
-  if(!PIN_V2.ownerId){
-    try{ PIN_V2.ownerId = await pinRpc('get_or_create_owner_id_with_key', {p_owner_code:PIN_V2.ownerCode, p_owner_name:base.owner_name, p_remeasure_key:PIN_V2.customerKey}); pinV2Persist(); }
-    catch(e){ if(e.testBlocked){ blocked = blocked || '飼い主ID発行'; PIN_V2.ownerId = null; } else throw e; }
-  }
-  if(!PIN_V2.serverDogId){
-    try{ PIN_V2.serverDogId = await pinRpc('create_dog_and_link_owner_secure', {p_owner_id:PIN_V2.ownerId, p_remeasure_key:PIN_V2.customerKey, p_owner_name:base.owner_name, p_dog_name:base.dog_name, p_breed:base.breed, p_sex:base.sex, p_birth_date:base.birth_date, p_weight:base.weight, p_photo_path:null, p_dog_code:PIN_V2.dogCode}); pinV2Persist(); }
-    catch(e){ if(e.testBlocked){ blocked = blocked || 'わんちゃん登録'; PIN_V2.serverDogId = null; } else throw e; }
-  }
-  if(!record.anonymous && (record.recoveryEmail || record.recoveryPhone)){
-    try{ await pinRpc('save_owner_recovery_contact', {p_owner_id:PIN_V2.ownerId, p_email:record.recoveryEmail || null, p_phone:record.recoveryPhone || null, p_remeasure_key:PIN_V2.customerKey}); }
-    catch(e){ if(!e.testBlocked) throw e; blocked = blocked || '連絡先保存'; }
-  }
-  return blocked;
-}
-function pinEarlyRenderPushArea(){
-  const area = document.getElementById('pinEarlyPushArea'); if(!area) return;
-  const standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
-  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
-  if(standalone || !isIOS){
-    area.innerHTML = '<div class="entry-card"><span class="push-reco">おすすめ</span><h2>お知らせ通知</h2><p class="note">カルテの更新や、採寸の送信が途中のときのお知らせを、この端末に届けられます。</p><button type="button" class="primary" id="pinEarlyPushBtn" style="width:100%">通知を受け取る</button><p class="note" id="pinEarlyPushStatus"></p></div>';
-    const b = document.getElementById('pinEarlyPushBtn');
-    if(b) b.addEventListener('click', ()=>{ if(window.pinformePushEnable) window.pinformePushEnable(); else { const s = document.getElementById('pinEarlyPushStatus'); if(s) s.textContent = '最初の画面の「お知らせ通知」から設定できます。'; } });
-    if(window.pinformePushState) window.pinformePushState().then(st=>{ const s = document.getElementById('pinEarlyPushStatus'); if(!s) return; if(st === 'subscribed') s.textContent = 'この端末では、すでに通知を受け取る設定ができています。'; else if(st === 'denied') s.textContent = '端末の設定で通知がオフになっています。設定アプリから許可すると受け取れます。'; });
-  }else{
-    area.innerHTML = '<div class="entry-card"><span class="push-reco">おすすめ</span><h2>通知を受け取るには（iPhone）</h2>'
-      + '<p class="note">お知らせは、ホーム画面のアプリから受け取れます。</p>'
-      + '<ol style="font-size:13px;line-height:1.7;padding-left:20px;margin:6px 0">'
-      + '<li>下の共有ボタンを押す</li>'
-      + '<li>「ホーム画面に追加」を押す</li>'
-      + '<li>右上の「追加」を押す</li>'
-      + '<li>ホーム画面のアイコンから開く</li>'
-      + '<li>アプリで上のキーを入れ、「通知を受け取る」を押す</li>'
-      + '</ol>'
-      + '<details style="margin-top:10px"><summary style="font-size:13.5px;font-weight:700;color:#2b2b2e;cursor:pointer;padding:6px 0">動画で見る（約7秒）</summary><video src="wizard-ios-v3.mp4" controls playsinline preload="none" style="width:100%;height:auto;display:block;border-radius:10px;margin-top:6px"></video></details>'
-      + '<p class="note">キーは上の欄に表示したままです。コピーして貼ると簡単です。</p></div>';
-  }
-}
-function pinEarlyMailCompose(blocked){
-  const el = document.getElementById('pinEarlyMailStatus'); if(!el) return;
-  if(PIN_TEST_MODE){ el.innerHTML = '確認用テストモードのため、<br>登録とメール送信は行っていません（本来はここで登録し、お客様キーをお渡しします）。'; return; }
-  if(blocked){ el.textContent = '登録を完了できませんでした。採寸はこのまま進められます（送信時にあらためて登録します）。'; return; }
-  if(pinAnonymousActive()){ el.textContent = 'メールは送信しません。この画面のお客様キーを必ず保管してください。'; return; }
-  el.textContent = 'ご登録できました。お客様キーは、採寸データの保存完了時にもメールでお送りします。';
-}
-async function pinEarlyKeyIssue(first){
-  if(!PIN_V2 || PIN_V2.baseline || PIN_V2.serverDogId || PIN_V2.earlyKeyShown) return false;
-  PIN_V2.earlyKeyShown = true; pinV2Persist();
-  let blocked = '';
-  try{ blocked = await pinEarlyRegister(); }
-  catch(e){ PIN_V2.earlyKeyShown = false; pinV2Persist(); return false; }
-  pinEarlyFirstStep = first;
-  const val = document.getElementById('pinEarlyKeyValue');
-  if(val) val.textContent = pinformeNormalizeRemeasureKey(PIN_V2.customerKey);
-  pinEarlyMailCompose(blocked);
-  pinEarlyRenderPushArea();
-  if(!pinEarlyWired){
-    pinEarlyWired = true;
-    const copyBtn = document.getElementById('pinEarlyKeyCopyBtn');
-    if(copyBtn) copyBtn.addEventListener('click', async ()=>{ const k = document.getElementById('pinEarlyKeyValue')?.textContent?.trim() || ''; if(!k) return; try{ await navigator.clipboard.writeText(k); alert('お客様キーをコピーしました。'); }catch(e){ prompt('このお客様キーをコピーしてください。', k); } });
-    const goBtn = document.getElementById('pinEarlyProceedBtn');
-    if(goBtn) goBtn.addEventListener('click', ()=>{ if(pinEarlyFirstStep !== null && pinEarlyFirstStep !== undefined) showStep(pinEarlyFirstStep); });
-  }
-  showPage('pinKeyIssuePage');
-  return true;
 }
 async function sendToPinforme(options={}){
   if(!PIN_V2 || PINFORME_SUBMITTING || (PIN_V2.saved && !PIN_V2.pending)) return;
@@ -4137,13 +3952,6 @@ window.addEventListener('orientationchange', ()=>{
   /* 向き変更直後は寸法が安定しないため、少し待ってから再固定する */
   setTimeout(lockViewportHeight, 120);
 });
-/* 2026-11-15：B5の「開いた時点で固定し、途中では変えない」は維持する。ただしアプリが
-   背面から戻った時は、開いた時点の高さのままでは実表示高とずれて、下部のボタンが
-   画面外に出ることがあった（再現は不定期）。戻ってきた瞬間だけ実表示高で固定し直す */
-window.addEventListener('visibilitychange', ()=>{
-  if(!document.hidden) lockViewportHeight();
-});
-window.addEventListener('pageshow', ()=>{ lockViewportHeight(); });
 window.addEventListener('resize', ()=>{
   if(document.getElementById('kartePage').classList.contains('active')){
     const frame = document.getElementById("finalKarteFrame");
@@ -4192,8 +4000,6 @@ function initNaviV4(){
   document.getElementById('startBackBtn').addEventListener('click', pinV2Home);
   document.getElementById('pinAnonymousMode').addEventListener('change', ()=>{ pinSyncAnonymousMode(); savePINFORMEState(); });
   document.getElementById('dogBreed').addEventListener('input', pinApplyBreedGuide);
-  document.getElementById('dogBreed').addEventListener('change', ()=>{ pinBreedSyncOther(); pinApplyBreedGuide(); });
-  document.getElementById('dogBreedOther')?.addEventListener('input', pinApplyBreedGuide);
   document.querySelectorAll('input[name="dogAppearance"]').forEach(r=>r.addEventListener('change', pinApplyBreedGuide));
   document.querySelectorAll('.name-row .suffix').forEach(b=>b.addEventListener('click', ()=>{
     document.getElementById('dogSuffix').value = b.dataset.value;
@@ -4276,250 +4082,6 @@ function initNaviV4(){
 }
 document.addEventListener('DOMContentLoaded', initNaviV4);
 
-</script>
-<script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw-test.js').catch(function(){});});}</script>
-<script>
-/* PWA-TEST: saved-key support v7.1 (direct unlock, clear with stated reason, standalone save reroute, push test) */
-(function(){
-  var KEY='PINFORME_REMEASURE_ACCESS_KEY_V1';
-  var autoInFlight=false;
-  function savedKey(){ try{ return (localStorage.getItem(KEY)||'').trim(); }catch(e){ return ''; } }
-
-  var VAPID_PUB='BApCUJ5r4Kgbbh8Vpc871wAYxoxipnWIx5y9_OUIz0TYBWAawyjU4pxuIZkw8Zqpm-N2t4mvK5jXMhFAPuUuSe0';
-  var SB_URL='https://dsbvaoqgvtoeukigdjdj.supabase.co';
-  var SB_KEY='sb_publishable_403lLhKUQ9X9N1RaxaDduA_9ZQEZ6na';
-  function sbHeaders(){ return {'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':'application/json'}; }
-  function b64ToUint8(s){ var pad='='.repeat((4-s.length%4)%4); var b=atob((s+pad).replace(/-/g,'+').replace(/_/g,'/')); var a=new Uint8Array(b.length); for(var i=0;i<b.length;i++) a[i]=b.charCodeAt(i); return a; }
-  function pushStatus(t){ ['pinPushStatus','pinEarlyPushStatus','pinPushResumeStatus'].forEach(function(id){ var el=document.getElementById(id); if(el) el.textContent=t; }); }
-  async function enablePush(){
-    var key=savedKey(); if(!key){ pushStatus('先に「カルテを見る」から、お客様キーを保存してください。'); return; }
-    if(!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)){ pushStatus('この開き方では通知が使えません。ホーム画面のアプリから開いてください。'); return; }
-    try{
-      pushStatus('許可を確認しています…');
-      var perm=await Notification.requestPermission();
-      if(perm!=='granted'){ pushStatus('通知が許可されませんでした。'); return; }
-      var reg=await navigator.serviceWorker.ready;
-      var sub=await reg.pushManager.getSubscription();
-      if(!sub){ sub=await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:b64ToUint8(VAPID_PUB)}); }
-      var j=sub.toJSON();
-      var res=await fetch(SB_URL+'/rest/v1/rpc/register_push_subscription',{method:'POST',headers:sbHeaders(),body:JSON.stringify({p_key:key,p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_user_agent:navigator.userAgent})});
-      if(!res.ok){ pushStatus('登録に失敗しました（'+res.status+'）'); return; }
-      pushStatus('登録できました。「自分にテスト通知を送る」で届くか試せます。');
-    }catch(e){ pushStatus('登録できませんでした: '+((e && e.message) || e)); }
-  }
-  window.pinformePushEnable = enablePush;
-  window.pinformePushState = async function(){
-    try{
-      if(!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) return 'unsupported';
-      if(Notification.permission === 'denied') return 'denied';
-      var reg = await navigator.serviceWorker.ready;
-      var sub = await reg.pushManager.getSubscription();
-      return sub ? 'subscribed' : 'unsubscribed';
-    }catch(e){ return 'unsupported'; }
-  };
-  async function sendTestPush(){
-    var key=savedKey(); if(!key){ pushStatus('先にキーを保存してください。'); return; }
-    try{
-      pushStatus('送信しています…');
-      var res=await fetch(SB_URL+'/functions/v1/push-test',{method:'POST',headers:sbHeaders(),body:JSON.stringify({p_key:key,title:'PINFORME テスト通知',body:'届きました。プッシュ通知のテストです。'})});
-      var data={}; try{ data=await res.json(); }catch(e){}
-      if(res.ok && data.ok){ pushStatus('送信しました（'+data.sent+'件）。通知が届くか確認してください。'); }
-      else{ pushStatus('送信できませんでした: '+((data && data.error) || res.status)); }
-    }catch(e){ pushStatus('送信エラー: '+((e && e.message) || e)); }
-  }
-  function refresh(){
-    var k=savedKey();
-    var inp=document.getElementById('v2CustomerKey');
-    if(k && inp && !inp.value){ inp.value=k; }
-  }
-  function clearKey(){
-    if(!confirm('この端末に保存されたお客様キーを消しますか？\n（カルテの端末内キャッシュも消えます。サーバーの記録は消えません）')) return;
-    try{ localStorage.removeItem(KEY); localStorage.removeItem('PINFORME_LAST_KARTE'); }catch(e){}
-    var inp=document.getElementById('v2CustomerKey'); if(inp) inp.value='';
-    alert('この端末のお客様キーを消しました。');
-  }
-  function statusError(){
-    var st=document.getElementById('v2KeyStatus');
-    var t=st?st.textContent:'';
-    return t && t.indexOf('確認しています')===-1 && (t.indexOf('確認してください')>=0 || t.indexOf('確認できません')>=0 || t.indexOf('16文字')>=0);
-  }
-
-  function isStandalone(){ try{ return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true; }catch(e){ return false; } }
-  function reroutePdf(){
-    if(!isStandalone()) return;
-    [['kartePrintBtn','karteImageBtn'],['pinKarteSavePdfBtn','pinKarteSaveImageBtn']].forEach(function(pr){
-      var pdf=document.getElementById(pr[0]), img=document.getElementById(pr[1]);
-      if(pdf && img && !pdf.dataset.pinRerouted){
-        pdf.dataset.pinRerouted='1';
-        pdf.textContent='カルテを保存する（写真・共有）';
-        pdf.addEventListener('click', function(ev){ ev.stopPropagation(); ev.preventDefault(); img.click(); }, true);
-      }
-    });
-  }
-  function watchUnlock(key){
-    var tries=0;
-    var timer=setInterval(function(){
-      tries++;
-      if(document.getElementById('v2OwnerChoices')){
-        clearInterval(timer);
-        try{ localStorage.setItem(KEY, key); }catch(e){}
-        refresh();
-        return;
-      }
-      if(statusError()){ clearInterval(timer); return; }
-      if(tries>40) clearInterval(timer);
-    }, 400);
-  }
-  function showKeyPage(intent){
-    var title=document.getElementById('homeKeyPanelTitle');
-    if(title) title.textContent = intent==='karte' ? '採寸カルテを見る・保存する' : 'お客様キーで進む';
-    try{ showPage('keyPage'); }catch(e){}
-    refresh();
-    var inp=document.getElementById('v2CustomerKey');
-    if(inp) inp.focus({preventScroll:true});
-  }
-  function watchAuto(intent){
-    var tries=0;
-    var timer=setInterval(function(){
-      tries++;
-      if(document.getElementById('v2OwnerChoices')){
-        clearInterval(timer); autoInFlight=false; return;
-      }
-      if(statusError()){
-        clearInterval(timer); autoInFlight=false; showKeyPage(intent); return;
-      }
-      if(tries>50){ clearInterval(timer); autoInFlight=false; showKeyPage(intent); }
-    }, 400);
-  }
-  function autoUnlock(key, intent){
-    autoInFlight=true;
-    try{
-      pinHomeIntent = intent;
-      var inp=document.getElementById('v2CustomerKey');
-      if(inp) inp.value=key;
-      pinV2Unlock();
-      watchAuto(intent);
-    }catch(e){
-      autoInFlight=false;
-      showKeyPage(intent);
-    }
-  }
-  function build(){
-    var grid=document.querySelector('.home-grid');
-    if(grid && !document.getElementById('pinClearKeyHomeRow')){
-      var row=document.createElement('p');
-      row.id='pinClearKeyHomeRow'; row.className='note'; row.style.textAlign='center';
-      row.innerHTML='<a href="#" id="pinClearKeyHomeLink">この端末のお客様キーを消す（共用端末や、端末を手放す時に）</a>';
-      grid.after(row);
-      document.getElementById('pinClearKeyHomeLink').addEventListener('click', function(ev){ ev.preventDefault(); clearKey(); });
-    }
-    var grid2=document.querySelector('.home-grid');
-    if(grid2 && !document.getElementById('pinPushCard')){
-      var card=document.createElement('div');
-      card.id='pinPushCard'; card.className='entry-card';
-      card.innerHTML='<h2>お知らせ通知（テスト）</h2><p class="note">ホーム画面のアプリから「通知を受け取る」を押すと、この端末でお知らせを受け取れます。</p><button type="button" class="v2-primary" id="pinPushEnableBtn">通知を受け取る</button><button type="button" class="v2-primary" id="pinPushSendBtn" style="margin-top:8px">自分にテスト通知を送る</button><p class="note" id="pinPushStatus"></p>';
-      grid2.after(card);
-      document.getElementById('pinPushEnableBtn').addEventListener('click', enablePush);
-      document.getElementById('pinPushSendBtn').addEventListener('click', sendTestPush);
-    }
-    if(isStandalone() && savedKey()){
-      var dismissed=''; try{ dismissed=localStorage.getItem('PINFORME_PUSH_SETUP_DISMISSED_V1')||''; }catch(e){}
-      if(!dismissed && window.pinformePushState){
-        window.pinformePushState().then(function(st){
-          if(st==='subscribed' || st==='unsupported') return;
-          var gridR=document.querySelector('.home-grid'); if(!gridR || document.getElementById('pinPushResumeCard')) return;
-          var card=document.createElement('div');
-          card.id='pinPushResumeCard'; card.className='entry-card';
-          card.innerHTML='<h2>お知らせ通知の設定がまだです</h2><p class="note">通知を受け取ると、カルテの更新や、採寸の送信が途中のときのお知らせが届きます。</p><button type="button" class="primary" id="pinPushResumeBtn" style="width:100%">通知を受け取る</button><p style="text-align:center;margin-top:8px"><a href="#" id="pinPushResumeDismiss">あとで</a></p><p class="note" id="pinPushResumeStatus"></p>';
-          gridR.after(card);
-          document.getElementById('pinPushResumeBtn').addEventListener('click', function(){
-            enablePush().then(function(){ window.pinformePushState().then(function(st2){ if(st2==='subscribed'){ try{ localStorage.setItem('PINFORME_PUSH_SETUP_DISMISSED_V1','1'); }catch(e){} var c=document.getElementById('pinPushResumeCard'); if(c) c.remove(); } }); });
-          });
-          document.getElementById('pinPushResumeDismiss').addEventListener('click', function(ev){ ev.preventDefault(); try{ localStorage.setItem('PINFORME_PUSH_SETUP_DISMISSED_V1','1'); }catch(e){} var c=document.getElementById('pinPushResumeCard'); if(c) c.remove(); });
-        });
-      }
-    }
-    var inp=document.getElementById('v2CustomerKey');
-    if(inp && !document.getElementById('pinClearKeyNote')){
-      var note=document.createElement('p');
-      note.id='pinClearKeyNote'; note.className='note';
-      note.innerHTML='<a href="#" id="pinClearKeyLink">この端末のキーを消す（共用端末や、端末を手放す時に）</a>';
-      inp.after(note);
-      document.getElementById('pinClearKeyLink').addEventListener('click', function(ev){ ev.preventDefault(); clearKey(); });
-    }
-    document.addEventListener('click', function(ev){
-      var t = ev.target && ev.target.closest ? ev.target.closest('#homeKeyOpenBtn,#homeKarteBtn') : null;
-      if(!t) return;
-      var k=savedKey(); if(!k) return;
-      ev.stopPropagation(); ev.preventDefault();
-      if(autoInFlight) return;
-      autoUnlock(k, t.id==='homeKarteBtn' ? 'karte' : 'menu');
-    }, true);
-    var nextBtn=document.getElementById('v2KeyNext');
-    if(nextBtn) nextBtn.addEventListener('click', function(){
-      var el=document.getElementById('v2CustomerKey');
-      var v=el?el.value.trim():'';
-      if(!v) return;
-      try{ if(window.pinformeNormalizeRemeasureKey) v=pinformeNormalizeRemeasureKey(v); }catch(e){}
-      if(v) watchUnlock(v);
-    });
-    reroutePdf();
-    refresh();
-  }
-  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', build); else build();
-})();
-</script>
-
-<script>
-/* PINFORME: notice action receiver. A notice button stores the items to
-   measure in sessionStorage; here we show a banner on the owner menu and
-   pre-check those items when the partial-update item list appears. */
-(function(){
-  'use strict';
-  var STORE='PINFORME_PENDING_ACT_V1';
-  function pending(){
-    try{
-      var v=JSON.parse(sessionStorage.getItem(STORE)||'null');
-      if(!v || !v.items || !v.items.length) return null;
-      if(Date.now()-(v.ts||0) > 60*60*1000){ sessionStorage.removeItem(STORE); return null; }
-      return v;
-    }catch(e){ return null; }
-  }
-  function itemName(i){
-    try{ if(typeof PIN_ITEM_NAMES!=='undefined' && PIN_ITEM_NAMES[i]) return PIN_ITEM_NAMES[i]; }catch(e){}
-    return '項目'+(i+1);
-  }
-  function applyToManual(){
-    var p=pending(); if(!p) return;
-    var box=document.getElementById('v2ManualItems');
-    if(!box || !box.children.length) return;
-    var hit=0;
-    box.querySelectorAll('input[name="v2Manual"]').forEach(function(inp){
-      if(p.items.indexOf(Number(inp.value))!==-1){ inp.checked=true; hit++; }
-    });
-    if(hit){
-      var det=document.getElementById('v2ManualDetails'); if(det) det.open=true;
-      try{ sessionStorage.removeItem(STORE); }catch(e){}
-      box.querySelectorAll('input[name="v2Manual"]:checked').forEach(function(inp){
-        inp.dispatchEvent(new Event('change',{bubbles:true}));
-      });
-      var b=document.getElementById('pinActBanner'); if(b) b.remove();
-    }
-  }
-  function banner(){
-    var p=pending(); if(!p) return;
-    var card=document.querySelector('.dog-card');
-    if(!card || !card.parentElement) return;
-    if(document.getElementById('pinActBanner')) return;
-    var names=p.items.map(itemName).join('・');
-    var el=document.createElement('div');
-    el.id='pinActBanner';
-    el.style.cssText='border:2px solid #222;border-radius:14px;padding:12px 14px;margin:0 0 12px;background:#fafafa';
-    el.innerHTML='<p style="margin:0;font-weight:700">お知らせから「'+names+'」の採寸に来ています</p><p class="note" style="margin:6px 0 0">測る子の「部分更新する」から始めると、項目が選ばれた状態になります。</p>';
-    card.parentElement.insertBefore(el, card.parentElement.firstChild);
-  }
-  setInterval(function(){ banner(); applyToManual(); }, 1200);
-})();
 </script>
 </body>
 </html>
