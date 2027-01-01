@@ -1520,8 +1520,8 @@
           <p style="font-size:14.5px;color:var(--ink-soft);margin:12px 0 0">なお、このデータ処理の側では飼い主や犬の名前は扱わず、IDだけを結合のキーにしています。「対象の子」の画面は、その読み出しの実働版です。開くたびに採寸ナビから最新データを取得するので、名前で選べばその時点の採寸・推奨サイズ・最終採寸日がそのまま出ます。</p>
           <h3>集計マトリクスについて</h3>
           <p>「集計と送付資料」の表は、サイズ帯ごとに中核5項目の平均と幅（最小〜最大）を並べたものです。OEMなどへ送る資料は、画面の「送付用資料を作る（PDF）」から作ります（開くと印刷画面になり、PDFで保存できます）。最終版では、服ごとに項目を選んでPDFにできるようにします。</p>
-          <h3>再採寸のおすすめは「3か月に1度」</h3>
-          <p style="margin:0;font-size:15px">成犬でも、時間とともに体型が変わってサイズ感がずれることがあります。最終採寸から3か月以上たった子は「再採寸の声かけ候補」として自動でリストアップされ、毎日のチェックと月次レポートでお知らせします。候補の頭数は「お知らせ送信」の画面で確認できます。</p>
+          <h3>再採寸のおすすめは「成犬は1年に1度、パピーは3か月に1度」</h3>
+          <p style="margin:0;font-size:15px">成犬でも、時間とともに体型が変わってサイズ感がずれることがあります。成犬は最終採寸から1年以上、パピー（1歳未満）は3か月以上たった子が「再採寸の声かけ候補」として自動でリストアップされ、毎日のチェックと月次レポートでお知らせします。候補の頭数は「お知らせ送信」の画面で確認できます。</p>
         </div>
       </section>
 
@@ -1603,7 +1603,7 @@
               <tr><th>このページ（実働版）</th><td>開くたびに採寸ナビのデータベースへ読み取り専用で接続し、最新の頭数・サイズ帯・推奨サイズをその場で計算して表示する</td></tr>
               <tr><th>全サイズ一括生成</th><td>全サイズ分の型紙と統計をまとめて作り直す</td></tr>
               <tr><th>1頭専用型紙</th><td>特定の子の実測値から、その子専用の型紙を生成</td></tr>
-              <tr><th>品質チェック</th><td>欠け・外れ値・再採寸候補（3か月経過）を自動で洗い出す</td></tr>
+              <tr><th>品質チェック</th><td>欠け・外れ値・再採寸候補（成犬1年・パピー3か月経過）を自動で洗い出す</td></tr>
               <tr><th>月次レポート</th><td>頭数・分布・サイズ帯の変化を月ごとにまとめる</td></tr>
             </table>
           </div>
@@ -1836,7 +1836,7 @@
             <tr><th>推奨サイズ</th><td>その子の胴まわりが入る帯のサイズです。サイズ名は、その帯にいる子たちの胴まわりの平均を、小数第2位で四捨五入して小数1位にし、それを四捨五入した数字になっています。</td></tr>
             <tr><th>帯の表示</th><td>「胴まわり ○cm → ○〜○cm の帯（現在 ○頭）」は、その子の胴まわりと、入っている帯の範囲、その帯にいる子の頭数です。帯は犬種ごとの起点（ミニチュア・ピンシャーは32cm）から3cm刻みの固定グリッドで切ります。</td></tr>
             <tr><th>帯の境目</th><td>胴まわりが帯の境目に近い値の子は、試着モニターでは隣のサイズとの両方試着の対象になります。</td></tr>
-            <tr><th>再採寸の目安</th><td>最終採寸から3か月以上経つと、「再採寸の声かけ候補」と表示されます。</td></tr>
+            <tr><th>再採寸の目安</th><td>成犬は最終採寸から1年以上、パピー（1歳未満）は3か月以上経つと、「再採寸の声かけ候補」と表示されます。</td></tr>
           </table>
         </div>
         <div class="card" style="margin-top:16px">
@@ -1868,7 +1868,7 @@
         <p class="sec-lead">採寸協力者のみなさんへ、お知らせを送る画面です。</p>
         <div class="stat">
           <div class="num"><span id="remeasure-count">—</span><small>頭</small></div>
-          <div class="lbl">再採寸の声かけ候補（最終採寸から3か月以上）</div>
+          <div class="lbl">再採寸の声かけ候補（成犬は最終採寸から1年以上／パピーは3か月以上）</div>
         </div>
       </section>
 
@@ -1980,7 +1980,7 @@
           <div class="adm-card adm-hidden" id="adm-due">
             <p class="adm-crumbs">管理画面 ＞ 管理用ホーム ＞ 再採寸候補</p>
             <div class="adm-view-head"><button type="button" class="adm-back" id="adm-due-close">← 管理用ホームに戻る</button><h3>再採寸候補</h3></div>
-            <p class="adm-note">最終採寸から3か月以上たった子を、経過日数の多い順に並べています。タップすると犬の詳細が開きます。お声がけは、管理者が文面を確認してから送ります（この画面から自動では送りません）。</p>
+            <p class="adm-note">成犬は最終採寸から1年以上、パピー（1歳未満）は3か月以上たった子を、経過日数の多い順に並べています。タップすると犬の詳細が開きます。お声がけは、管理者が文面を確認してから送ります（この画面から自動では送りません）。</p>
             <p style="margin:0 0 10px"><button type="button" class="adm-btn" id="adm-due-send">この候補にお知らせを送る ›</button></p>
             <div class="adm-list" id="adm-due-list"><p class="adm-note">読み込み中…</p></div>
           </div>
@@ -2741,6 +2741,17 @@ setPINFORMEKarte=function(d){
         }
         function val(v, unit) { return v === null || v === undefined ? "—" : fmt(v) + unit; }
         function addMonths(d, n) { return new Date(d.getFullYear(), d.getMonth() + n, d.getDate()); }
+        // Re-measurement candidate span (user decision 2027-01-01):
+        // adults (12+ months at the latest measurement) 365 days,
+        // puppies (under 12 months) 90 days. A dog with no birth date
+        // cannot be classified and keeps the former +3 calendar months.
+        function ckRemeasureDueDate(d) {
+          var base = new Date(String(d.date).slice(0, 10) + "T00:00:00");
+          if (isNaN(base.getTime())) return null;
+          var m = ageMonthsAt(d.birth, d.date);
+          if (m === null) return addMonths(base, 3);
+          return new Date(base.getFullYear(), base.getMonth(), base.getDate() + (m >= 12 ? 365 : 90));
+        }
         function ageText(birth) {
           var b = new Date(birth + "T00:00:00");
           var months = (TODAY.getFullYear() - b.getFullYear()) * 12 + (TODAY.getMonth() - b.getMonth());
@@ -2891,7 +2902,8 @@ setPINFORMEKarte=function(d){
             (distBreed || primaryBreed) + distP.length + "頭の胴まわり分布です。";
           var due = 0;
           dogs.forEach(function (d) {
-            if (addMonths(new Date(d.date + "T00:00:00"), 3) <= TODAY) due += 1;
+            var dd = ckRemeasureDueDate(d);
+            if (dd && dd <= TODAY) due += 1;
           });
           document.getElementById("remeasure-count").textContent = due;
           var sumDogs = document.getElementById("sum-dogs");
@@ -3285,8 +3297,9 @@ setPINFORMEKarte=function(d){
               }
             }
           }
-          if (addMonths(new Date(d.date + "T00:00:00"), 3) <= TODAY && !dWarn.textContent) {
-            dWarn.textContent = "最終採寸から3か月以上が経過しています。再採寸の声かけ候補です。";
+          var ckDueDate = ckRemeasureDueDate(d);
+          if (ckDueDate && ckDueDate <= TODAY && !dWarn.textContent) {
+            dWarn.textContent = "最終採寸から目安の期間が経過しています。再採寸の声かけ候補です。";
           }
 
           /* §38 (2026-11-13): no record list under the size — the owner
@@ -12917,7 +12930,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
            view, so an update build forces exactly one re-login. */
         var BUILD_KEY = "PINFORME_ADMIN_BUILD_V1";
         var LASTUSED_KEY = "PINFORME_ADMIN_LASTUSED_V1";
-        var BUILD_ID = "prod-2026-12-28-r93";
+        var BUILD_ID = "prod-2027-01-01-r94";
         var RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
         /* Breed master: formal names + aliases (normalisation is display-side). */
@@ -13087,18 +13100,32 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
           if (m < 12) return m + "か月";
           return Math.floor(m / 12) + "歳" + (m % 12) + "か月";
         }
-        function remeasureDue(r) {
-          if (!r) return false;
+        /* Re-measurement candidate rule (user decision 2027-01-01): the
+           span depends on the dog's age at the latest measurement --
+           adults (12+ months) become candidates 365 days after it,
+           puppies (under 12 months) after 90 days. A dog whose birth
+           date is unknown cannot be classified, so it keeps the former
+           rule (+3 calendar months). */
+        function remeasureDueDate(r) {
+          if (!r) return null;
           var d = new Date(measuredDate(r));
-          if (isNaN(d.getTime())) return false;
-          var due = new Date(d.getFullYear(), d.getMonth() + 3, d.getDate());
-          return due <= new Date();
+          if (isNaN(d.getTime())) return null;
+          var birth = r.birth_date || "";
+          if (!birth && r.dog_id != null) { var dg = dogById(r.dog_id); if (dg) birth = dg.birth_date || ""; }
+          var m = birth ? ageMonths(birth, d) : null;
+          if (m === null) return new Date(d.getFullYear(), d.getMonth() + 3, d.getDate());
+          return new Date(d.getFullYear(), d.getMonth(), d.getDate() + (m >= 12 ? 365 : 90));
+        }
+        function remeasureDue(r) {
+          var due = remeasureDueDate(r);
+          return !!due && due <= new Date();
         }
         /* Elapsed days since the latest measurement (date-only, local).
            Candidate membership is decided by remeasureDue() — the one rule
            shared with the home chip count, the badges, the admin checker and
-           the public checker (latest date + 3 calendar months, i.e. ~90
-           days) — so the candidate list and the chip count always agree. */
+           the public checker (span by age at the latest measurement:
+           adults 365 days, puppies 90 days; see remeasureDueDate) — so
+           the candidate list and the chip count always agree. */
         function daysSinceMeasured(r) {
           var p = String(measuredDate(r) || "").split("-");
           if (p.length !== 3) return null;
@@ -14380,7 +14407,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
             "（" + esc(ageText(d.birth_date || (latest && latest.birth_date))) + "）</span></div>" +
             '<div class="adm-kvrow"><span class="k">最新体重</span><span class="v">' + fmt(latest && latest.weight, "kg") + "</span></div>" +
             '<div class="adm-kvrow"><span class="k">最終採寸日</span><span class="v">' + esc(latest ? measuredDate(latest) : "記録なし") +
-            (remeasureDue(latest) ? ' <span class="adm-badge warn">再採寸候補（3か月経過）</span>' : "") + "</span></div>" +
+            (remeasureDue(latest) ? ' <span class="adm-badge warn">再採寸候補</span>' : "") + "</span></div>" +
             '<div class="adm-kvrow"><span class="k">推奨サイズ</span><span class="v">' + (rec ? ("SIZE " + rec.name + "（胴まわり " + rec.lo + "〜" + rec.hi + "cm の帯）") : "データ不足のため算出できません") + "</span></div>" +
             '<div class="adm-kvrow"><span class="k">飼い主</span><span class="v">' + (ownerId > 0 ? "owner_id " + esc(ownerId) : "なし（旧データ）") +
             (ownerId > 0 ? '<br /><button type="button" class="adm-btn light" id="adm-open-owner" style="margin-top:8px">飼い主ビューを開く</button>' +
@@ -14763,7 +14790,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
             }
           }
           if (!warnText && l && remeasureDue(l)) {
-            warnText = "最終採寸から3か月以上が経過しています。再採寸の声かけ候補です。";
+            warnText = "最終採寸から目安の期間が経過しています。再採寸の声かけ候補です。";
           }
           /* §38 (2026-11-13): no record list under the size here either —
              same values as the rows above; the full history lives in the
@@ -15547,9 +15574,8 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
             if (!remeasureDue(d)) return;
             var key = "due:" + d.id + ":" + h[0].id;
             if (seen[key]) return;
-            var dueD = new Date(measuredDate(h[0]) + "T00:00:00");
-            dueD.setMonth(dueD.getMonth() + 3);
-            var when = isNaN(dueD.getTime()) ? "" : dueD.getFullYear() + "-" + ("0" + (dueD.getMonth() + 1)).slice(-2) + "-" + ("0" + dueD.getDate()).slice(-2);
+            var dueD = remeasureDueDate(h[0]);
+            var when = (!dueD || isNaN(dueD.getTime())) ? "" : dueD.getFullYear() + "-" + ("0" + (dueD.getMonth() + 1)).slice(-2) + "-" + ("0" + dueD.getDate()).slice(-2);
             out.push({ kind: "due", key: key, dog: d, rec: h[0], when: when });
           });
           out.sort(function (a, b) {
@@ -16588,7 +16614,7 @@ function ogRibLoopOwn(frontMeas, rpChecks) {
       '<option value="range">胴まわりの範囲</option>'+
       '<option value="key">個別（お客様キー）</option>'+
       '<option value="breed">犬種</option>'+
-      '<option value="due">再採寸候補（最終採寸から3か月以上）</option>'+
+      '<option value="due">再採寸候補（成犬は最終採寸から1年以上／パピーは3か月以上）</option>'+
       '</select></label></p>'+
       '<p id="admPushRangeRow" style="display:none"><label>胴まわり（cm）<br>'+
       '<input class="adm-input" id="admPushMin" type="number" step="0.1" placeholder="以上（例 35）"> 〜 '+
